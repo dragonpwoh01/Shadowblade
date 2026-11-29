@@ -18,6 +18,7 @@ from rich.panel import Panel
 import questionary
 
 from content import ITEMS, TECHNIQUES
+from movesets import get_moveset, net_safe_feint_limit, technique_damage_bonus
 from synergies import get_synergy
 
 console = Console()
@@ -463,10 +464,6 @@ def apply_consumable(key, items, health, max_health, techniques, technique_key=N
     """Apply one consumable. Pure rules, no input or printing."""
     items = dict(items)
     techniques = dict(techniques)
-    synergy = get_synergy(equipped_weapon, stance) if equipped_weapon else None
-    synergy_parry_bonus = synergy.get("parry_counter_bonus", 0) if synergy else 0
-    synergy_dash_bonus = synergy.get("dash_bonus", 0) if synergy else 0
-    synergy_iaido_bonus = synergy.get("iaido_opening_bonus", 0) if synergy else 0
 
     result = {
         "used": False,
@@ -625,6 +622,13 @@ def resolve_turn(
     synergy_dash_bonus = synergy.get("dash_bonus", 0) if synergy else 0
     synergy_iaido_bonus = synergy.get("iaido_opening_bonus", 0) if synergy else 0
 
+    # Style traits come from the equipped weapon + stance pair. An
+    # incompatible pair has no moveset, so it silently gains nothing.
+    moveset = get_moveset(equipped_weapon, stance) if equipped_weapon else None
+    traits = moveset["traits"] if moveset else {}
+    deflect = traits.get("deflect", 0)
+    follow_up_damage = traits.get("follow_up_damage", 0)
+
     result = {
         "player_damage": 0,
         "enemy_damage": 0,
@@ -667,6 +671,8 @@ def resolve_turn(
             if stance == "Gogan":
                 counter = max(1, counter - GOGAN_COUNTER_PENALTY)
             counter += counter_bonus + synergy_parry_bonus
+            if follow_up_damage:
+                counter += follow_up_damage
             result["enemy_damage"] = counter
             result["parry_success"] = True
             result["counter_success"] = True
@@ -675,6 +681,12 @@ def resolve_turn(
                 f"Clean parry! You turn his {attack_name} aside and counter for {counter}.",
                 "green",
             ))
+            if follow_up_damage:
+                result["messages"].append((
+                    f"{moveset['follow_up'].split(' — ')[0]} follows the parry "
+                    f"for an extra {follow_up_damage}.",
+                    "green",
+                ))
             if stance == "Gogan":
                 result["messages"].append((
                     f"Gōgan's iron guard costs the counter {GOGAN_COUNTER_PENALTY} damage.",
@@ -694,6 +706,12 @@ def resolve_turn(
             if stance == "Gedan" and gedan_guard:
                 damage = max(1, damage - GEDAN_REDUCTION)
                 notes.append((f"Gedan turns aside {GEDAN_REDUCTION} damage.", "cyan"))
+            if deflect:
+                damage = max(1, damage - deflect)
+                notes.append((
+                    f"{moveset['name']} deflects {deflect} damage.",
+                    "cyan",
+                ))
             result["player_damage"] = damage
             result["defensive_failure"] = True
             result["messages"].append((
@@ -710,7 +728,13 @@ def resolve_turn(
         if katana_bonus:
             blade_note = f" The Ash Gate Katana adds {katana_bonus} damage."
         result["enemy_damage"] = dash_damage
-        if intent == "heavy":
+        if intent == "heavy" and traits.get("dash_evades_heavy"):
+            result["messages"].append((
+                f"You slip beneath the {attack_name} and cut for "
+                f"{dash_damage}.{blade_note}",
+                "green",
+            ))
+        elif intent == "heavy":
             result["player_damage"] = HEAVY_ATTACK_DAMAGE
             result["messages"].append((
                 f"Your dash runs into the {attack_name}: you take {HEAVY_ATTACK_DAMAGE}, "
@@ -778,6 +802,7 @@ def resolve_turn(
             ))
         else:
             damage = IRON_REVERSAL_DAMAGE + counter_bonus
+            damage += technique_damage_bonus(equipped_weapon, stance, "Iron Reversal")
             result["enemy_damage"] = damage
             result["counter_success"] = True
             result["messages"].append((
@@ -803,6 +828,7 @@ def resolve_turn(
             ))
         elif intent == "low":
             damage = STILL_WATER_DAMAGE + counter_bonus
+            damage += technique_damage_bonus(equipped_weapon, stance, "Still Water")
             result["enemy_damage"] = damage
             result["counter_success"] = True
             result["opening_granted"] = True
@@ -881,6 +907,13 @@ def resolve_turn(
                 damage = max(1, damage - IAIDO_REPEAT_DAMAGE_PENALTY)
                 self_damage += IAIDO_REPEAT_SELF_PENALTY
                 extra += " He reads the repeated draw."
+            draw_guard = traits.get("draw_guard", 0)
+            if draw_guard:
+                self_damage = max(1, self_damage - draw_guard)
+                extra += (
+                    f" {moveset['name']} keeps the draw guarded "
+                    f"({draw_guard} less)."
+                )
             result["player_damage"] = self_damage
 
         if stance == "Jodan":
@@ -1095,6 +1128,9 @@ def play_fight(enemy, stance, player_state, rng=None):
     feint_openings = 0       # safe Feint-created openings used this duel
     safe_feint_limit = (
         KAGERO_SAFE_FEINTS if stance in ("Kagero", "Kagebushi") else FEINT_SAFE_OPENINGS
+    )
+    safe_feint_limit = net_safe_feint_limit(
+        safe_feint_limit, player_state.get("equipped_weapon"), stance
     )
     safe_feint_limit = max(0, safe_feint_limit + feint_limit_delta)
     reed_sandals_used = False

@@ -388,6 +388,32 @@ ITEMS = {
             "Legendary blade. Your dependable Dash Slash deals +2 damage."
         ),
     },
+    "dual_blades": {
+        "name": "Dual Blades",
+        "kind": "blade",
+        "max_stack": 1,
+        "description": (
+            "Twin short blades. Very fast, short reach, built for counters "
+            "and follow-ups."
+        ),
+    },
+    "nodachi": {
+        "name": "Nodachi",
+        "kind": "blade",
+        "max_stack": 1,
+        "description": (
+            "A massive field blade. Slow, very long reach, heavy commitment."
+        ),
+    },
+    "kusarigama": {
+        "name": "Kusarigama",
+        "kind": "blade",
+        "max_stack": 1,
+        "description": (
+            "Chain-sickle. Low sweeps, entanglement, deceptive feints and "
+            "variable reach."
+        ),
+    },
 }
 
 ITEMS.update(MISTVEIL_ITEMS)
@@ -463,4 +489,11 @@ ITEM_ORDER = [
     "bell_charm",
     "ash_gate_katana",
     "tidebound_tachi",
+    "dual_blades",
+    "nodachi",
+    "kusarigama",
 ]
+
+# Weapons that can be claimed as a normal victory reward. Boss blades
+# (Ash Gate Katana, Tidebound Tachi) keep their scripted rewards.
+WEAPON_REWARD_POOL = ["dual_blades", "nodachi", "kusarigama"]

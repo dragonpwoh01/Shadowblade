@@ -24,6 +24,7 @@ from content import (
     REWARD_POOLS,
     STAGES,
     TECHNIQUES,
+    WEAPON_REWARD_POOL,
     region_for_stage,
 )
 
@@ -185,6 +186,8 @@ class RunState:
     def grant_reward(self, key):
         """Grant one item or bonus. Returns a result dictionary."""
         if key in ITEMS:
+            if ITEMS[key].get("kind") == "blade":
+                return self.grant_weapon(key)
             if self.add_item(key):
                 return {
                     "key": key,
@@ -199,6 +202,30 @@ class RunState:
 
         applied, message = self.apply_bonus(key)
         return {"key": key, "applied": applied, "message": message}
+
+    def grant_weapon(self, key):
+        """Claim a collectible weapon. It is not auto-equipped."""
+        if key in self.weapons:
+            return {
+                "key": key,
+                "applied": False,
+                "message": f"You already carry {ITEMS[key]['name']}.",
+            }
+        if not self.add_item(key):
+            return {
+                "key": key,
+                "applied": False,
+                "message": f"Your pack is full for {ITEMS[key]['name']}.",
+            }
+        self.weapons.append(key)
+        return {
+            "key": key,
+            "applied": True,
+            "message": (
+                f"You claim {ITEMS[key]['name']}. "
+                "Equip it between duels to change your fighting style."
+            ),
+        }
 
     def techniques_needing_charge(self):
         """Keys of unlocked techniques below their charge cap."""
@@ -299,6 +326,12 @@ class RunState:
             if key in ("healing_elixir", "spirit_elixir", "mist_tonic"):
                 continue
             if not self.has_item(key):
+                candidates.append(key)
+
+        # Uncollected secondary weapons can appear as a reward. They are
+        # offered alongside the existing pool, never silently equipped.
+        for key in WEAPON_REWARD_POOL:
+            if key not in self.weapons:
                 candidates.append(key)
 
         # Small bonuses always have an overflow effect, so they stay

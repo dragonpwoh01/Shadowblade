@@ -28,6 +28,7 @@ from content import (
     region_for_stage,
 )
 from progress import load_unlocked_stances, save_unlocked_stances, unlock_stance
+from movesets import moveset_summary
 from run_state import RunState
 from synergies import (
     WEAPONS,
@@ -530,10 +531,14 @@ def switch_weapon(state):
             synergy_note = f"[green]Synergy — {synergy['name']}:[/green] {synergy['description']}"
         else:
             synergy_note = "[red]No stance synergy[/red]"
+        style_lines = moveset_summary(key, state.stance)
+        style_note = ""
+        if style_lines:
+            style_note = "\n  [cyan]" + "\n  ".join(style_lines[1:]) + "[/cyan]"
         lines.append(
             f"[bold white]{compat_line}[/bold white]{equipped_tag}\n"
             f"  [dim]{weapon['description']}[/dim]\n"
-            f"  {synergy_note}"
+            f"  {synergy_note}{style_note}"
         )
         choices.append(f"{compat_line}{equipped_tag}")
 
