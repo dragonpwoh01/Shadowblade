@@ -5,3 +5,5 @@ __pycache__/
 .venv/
 venv/
 *.log
+settings.json
+settings.json.tmp

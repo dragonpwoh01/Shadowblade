@@ -28,8 +28,10 @@ from content import (
     region_for_stage,
 )
 from progress import load_unlocked_stances, save_unlocked_stances, unlock_stance
+from animation import animator, menu_style
 from movesets import moveset_summary
 from run_state import RunState
+from settings import VALID_SPEEDS, load_settings, save_settings
 from synergies import (
     WEAPONS,
     format_weapon_compatibility,
@@ -51,27 +53,50 @@ def reward_data(key):
 
 
 def show_title():
-    """Draw the starting screen."""
-    console.clear()
-    console.print(Panel.fit(
-        "[bold red]SHADOW BLADE[/bold red]\n"
-        "[bold white]SAMURAI DUELIST[/bold white]\n\n"
-        "[dim]Ashen Province & Mistveil Lowlands — Twenty Stages[/dim]",
-        border_style="red",
-        padding=(1, 6),
-    ))
+    """Draw the starting screen as a short cinematic title."""
+    animator.screen_clear(console)
+    animator.separator(console, "═", "red")
+    animator.type_line(console, "SHADOW BLADE", "bold red", slow=True)
+    animator.type_line(console, "SAMURAI DUELIST", "bold white", slow=True)
+    animator.beat(0.3)
+    animator.type_line(
+        console,
+        "Ashen Province & Mistveil Lowlands — Twenty Stages",
+        "dim",
+    )
+    animator.separator(console, "═", "red")
 
 
 def show_instructions():
     """Explain the combat rules in a short, readable panel."""
     console.print()
-    console.print("[bold cyan]How to duel[/bold cyan]")
-    console.print("Each turn his behaviour hints at his next cut. Read the tell, then choose.")
-    console.print("Three clean parries will cut most foes down. Three mistakes will kill you.")
-    console.print(
-        "A blade that flickers forward and withdraws is a feint: do not parry it — "
-        "cut into it.\n"
+    animator.section(
+        console,
+        "How to duel",
+        "Read the tell. Commit to the answer.",
+        "cyan",
     )
+    animator.type_line(
+        console,
+        "Each turn his behaviour hints at his next cut. Read the tell, then choose.",
+        "white",
+        rate=0.7,
+    )
+    animator.type_line(
+        console,
+        "Three clean parries will cut most foes down. Three mistakes will kill you.",
+        "white",
+        rate=0.7,
+    )
+    animator.type_line(
+        console,
+        "A blade that flickers forward and withdraws is a feint: do not parry it — "
+        "cut into it.",
+        "yellow",
+        rate=0.7,
+    )
+    console.print()
+    animator.beat(0.2)
 
     for name, description in ACTION_HELP:
         console.print(f"  [bold white]{name}[/bold white] — [dim]{description}[/dim]")
@@ -96,8 +121,12 @@ def choose_stance(unlocked=None):
             stance_keys.append(key)
 
     console.print()
-    console.print("[bold cyan]Choose your stance[/bold cyan]")
-    console.print("Your stance lasts the whole run. It cannot be changed between stages.\n")
+    animator.section(
+        console,
+        "Choose your stance",
+        "Your stance lasts the whole run. It cannot be changed between stages.",
+        "cyan",
+    )
 
     for stance_key in stance_keys:
         stance = STANCES[stance_key]
@@ -118,6 +147,7 @@ def choose_stance(unlocked=None):
         "Take your stance:",
         choices=labels,
         pointer=">",
+        style=menu_style(),
     ).ask()
 
     if choice is None:
@@ -128,72 +158,141 @@ def choose_stance(unlocked=None):
     return None
 
 
-def show_stage_banner(state, enemy):
-    """Show the current region, stage number and enemy."""
+def show_stage_banner(state, enemy, gate=None):
+    """Scene 1-2: atmosphere, stage, then the enemy reveal."""
     kind = enemy.get("kind", "regular")
     if kind == "boss":
-        kind_text = "[bold red]MAJOR BOSS[/bold red]"
+        kind_text, kind_style = "MAJOR BOSS", "bold red"
     elif kind == "miniboss":
-        kind_text = "[bold yellow]MINI-BOSS[/bold yellow]"
+        kind_text, kind_style = "MINI-BOSS", "bold yellow"
     else:
-        kind_text = "[white]ENEMY[/white]"
+        kind_text, kind_style = "ENEMY", "white"
 
     region = state.current_region()
     console.print()
-    console.print(Panel(
-        f"[bold red]{region['name']}[/bold red] — Stage {state.stage} of {TOTAL_STAGES}\n"
-        f"{kind_text}: [bold white]{enemy['name']}[/bold white]\n"
-        f"[dim]Enemy HP {enemy['hp']}   |   Your HP {state.health}/{state.max_health}[/dim]",
-        border_style="red",
-        padding=(0, 2),
-    ))
+    animator.separator(console, "═", "red", gate=gate)
+    animator.type_line(
+        console,
+        "Press any key to skip the introduction.",
+        "dim",
+        gate=gate,
+    )
+    animator.type_line(
+        console, region["name"].upper(), "bold red", gate=gate, slow=True
+    )
+    animator.type_line(
+        console, f"Stage {state.stage} of {TOTAL_STAGES}", "dim", gate=gate
+    )
+    animator.beat(0.25, gate=gate)
+    animator.type_line(
+        console, region.get("tagline", ""), "italic white", gate=gate
+    )
+    animator.beat(0.3, gate=gate)
+    animator.type_line(
+        console, "A shadow emerges from the smoke...", "dim", gate=gate
+    )
+    animator.beat(0.4, gate=gate)
+    animator.type_line(
+        console, enemy["name"].upper(), "bold white", gate=gate, slow=True
+    )
+    animator.type_line(console, kind_text, kind_style, gate=gate)
+    animator.type_line(
+        console,
+        f"Enemy HP {enemy['hp']}   |   Your HP {state.health}/{state.max_health}",
+        "dim",
+        gate=gate,
+    )
+    animator.separator(console, "═", "red", gate=gate)
 
 
-def show_region_introduction(region):
+def show_region_introduction(region, gate=None):
     """Introduce a new region without revealing any future fights."""
     console.print()
-    console.print(Panel(
-        f"[bold white]{region['name']}[/bold white]\n"
-        f"[dim]{region.get('tagline', '')}[/dim]\n\n"
-        f"[cyan]Stages {region['start']} to {region['end']}[/cyan]\n"
-        f"[white]Your stance, health, items and techniques carry over. "
-        "Only the land changes.[/white]\n\n"
-        f"[dim]Read each new fighter's tells as if you had never seen a blade before.[/dim]",
-        title="[bold cyan]A NEW REGION[/bold cyan]",
-        border_style="cyan",
-        padding=(1, 2),
-    ))
+    animator.section(
+        console,
+        "A new region",
+        "The land changes. You do not.",
+        "cyan",
+        gate=gate,
+    )
+    animator.type_line(
+        console, region["name"], "bold white", gate=gate, slow=True
+    )
+    animator.type_line(
+        console, region.get("tagline", ""), "dim", gate=gate
+    )
+    animator.beat(0.25, gate=gate)
+    animator.type_line(
+        console,
+        f"Stages {region['start']} to {region['end']}",
+        "cyan",
+        gate=gate,
+    )
+    animator.type_line(
+        console,
+        "Your stance, health, items and techniques carry over. "
+        "Only the land changes.",
+        "white",
+        gate=gate,
+    )
+    animator.type_line(
+        console,
+        "Read each new fighter's tells as if you had never seen a blade before.",
+        "dim",
+        gate=gate,
+    )
+    animator.separator(console, "─", "cyan", gate=gate)
 
 
-def show_enemy_introduction(enemy):
-    """Introduce the fighter before the duel, without revealing his next cut."""
+def show_enemy_introduction(enemy, gate=None):
+    """Scene 3-4: fighter identity and scouting intelligence."""
     fighter_key = enemy.get("fighter")
     if not fighter_key or fighter_key not in FIGHTER_TYPES:
         return
     fighter = FIGHTER_TYPES[fighter_key]
     kind = enemy.get("kind", "regular")
-
     if kind == "boss":
-        border = "red"
+        accent = "red"
     elif kind == "miniboss":
-        border = "yellow"
+        accent = "yellow"
     else:
-        border = "cyan"
+        accent = "cyan"
 
     intel = enemy.get("intel", "No reliable intelligence on this fighter.")
     console.print()
-    console.print(Panel(
-        f"[bold white]{enemy['name']}[/bold white]\n"
-        f"[bold red]{fighter['name']}[/bold red] — [dim]{fighter['style']}[/dim]\n\n"
-        f"[cyan]Tendencies:[/cyan] {fighter['tendencies']}\n\n"
-        f"[white]{fighter['description']}[/white]\n\n"
-        f"[yellow]Intel:[/yellow] [italic]{intel}[/italic]\n\n"
-        f"[dim]This describes the kind of fighter, not his next attack. "
-        "Read each clue in the moment.[/dim]",
-        title="Before the duel",
-        border_style=border,
-        padding=(1, 2),
-    ))
+    animator.section(
+        console, "Fighter identity", None, accent, gate=gate
+    )
+    animator.type_line(
+        console, fighter["name"].upper(), f"bold {accent}", gate=gate, slow=True
+    )
+    animator.type_line(
+        console, fighter["style"], "dim", gate=gate
+    )
+    animator.beat(0.3, gate=gate)
+    animator.section(
+        console,
+        "Scout intelligence",
+        "This describes the kind of fighter, never his next attack.",
+        "cyan",
+        gate=gate,
+    )
+    animator.type_line(console, "Tendencies", "bold cyan", gate=gate)
+    animator.type_line(
+        console, fighter["tendencies"], "white", gate=gate, rate=0.8
+    )
+    animator.beat(0.15, gate=gate)
+    animator.type_line(console, fighter["description"], "white", gate=gate, rate=0.8)
+    animator.beat(0.15, gate=gate)
+    animator.type_line(console, "Intel", "bold yellow", gate=gate)
+    animator.type_line(console, intel, "italic", gate=gate, rate=0.8)
+    animator.type_line(
+        console,
+        "Read each clue in the moment.",
+        "dim",
+        gate=gate,
+    )
+    animator.separator(console, "─", "cyan", gate=gate)
 
 
 def show_inventory(state):
@@ -234,32 +333,30 @@ def show_inventory(state):
             f"[dim]— {BONUSES['sharpened_edge']['description']}[/dim]"
         )
 
+    animator.separator(console, "─", "cyan")
     console.print(Panel("\n".join(lines), title="Inventory", border_style="cyan", padding=(1, 2)))
+    animator.beat(0.15)
 
 
 def show_fight_result(outcome, enemy):
     """Show the ending message for one duel."""
     console.print()
     if outcome == "victory":
-        console.print(Panel.fit(
-            f"[bold green]VICTORY[/bold green]\n\n"
-            f"{enemy['name']} falls.\n"
-            "[dim]You clean your blade and look to the road ahead.[/dim]",
-            border_style="green",
-        ))
+        animator.victory_flourish(console, enemy["name"])
     elif outcome == "defeat":
-        console.print(Panel.fit(
-            "[bold red]DEFEAT[/bold red]\n\n"
-            "Your blade falls to the dust.\n"
-            "[dim]The Ashen Province claims another wanderer.[/dim]",
-            border_style="red",
-        ))
+        animator.defeat_flourish(console)
+        animator.type_line(
+            console,
+            "The Ashen Province claims another wanderer.",
+            "dim",
+        )
     else:
-        console.print("[dim]You leave the duel.[/dim]")
+        animator.type_line(console, "You leave the duel.", "dim")
 
 
 def conduct_fight(state, enemy):
     """Run one real duel and store its result in the run state."""
+    animator.loading(console, "Steel is drawn")
     player_state = state.player_combat_state()
     result = play_fight(enemy, state.stance, player_state)
     state.apply_combat_result(result)
@@ -286,12 +383,15 @@ def show_miniboss_rewards(rewards, miniboss_key):
         lines.append(f"[green]{rewards['item_message']}[/green]")
 
     console.print()
+    animator.beat(0.15)
+    animator.separator(console, "─", "green")
     console.print(Panel(
         "\n".join(lines),
         title=f"Mini-boss spoils — {MINIBOSSES[miniboss_key]['name']}",
         border_style="green",
         padding=(1, 2),
     ))
+    animator.beat(0.15)
 
 
 def unlock_miniboss_stance(miniboss_key):
@@ -314,16 +414,21 @@ def unlock_miniboss_stance(miniboss_key):
         )
 
     console.print()
+    animator.separator(console, "═", "yellow")
+    animator.type_line(
+        console, "PERMANENT SECRET STANCE UNLOCKED", "bold yellow", slow=True
+    )
     console.print(Panel(
         f"[bold white]{stance['label']}[/bold white]\n"
         f"[dim]{stance['summary']}[/dim]\n\n"
         f"[white]{stance['passive']}[/white]\n\n"
         f"[cyan]{miniboss_name} has taught you a permanent stance.[/cyan]\n"
         f"[dim]{availability}[/dim]",
-        title="[bold yellow]PERMANENT SECRET STANCE UNLOCKED[/bold yellow]",
+        title="A new path opens",
         border_style="yellow",
         padding=(1, 2),
     ))
+    animator.beat(0.2)
 
 
 def choose_reward(state):
@@ -335,18 +440,24 @@ def choose_reward(state):
         labels.append(f"{data['name']} — {data['description']}")
 
     console.print()
-    console.print("[bold cyan]Choose one reward[/bold cyan]")
+    animator.section(
+        console,
+        "Choose one reward",
+        "One spoil from the road.",
+        "cyan",
+    )
     choice = questionary.select(
         "Claim:",
         choices=labels,
         pointer=">",
+        style=menu_style(),
     ).ask()
     if choice is None:
         return
     key = keys[labels.index(choice)]
     result = state.grant_reward(key)
     color = "green" if result["applied"] else "yellow"
-    console.print(f"[{color}]{result['message']}[/{color}]")
+    animator.type_line(console, result["message"], color)
 
 
 def admin_panel(state):
@@ -372,6 +483,7 @@ def admin_panel(state):
             "Admin actions:",
             choices=options,
             pointer=">",
+            style=menu_style(),
         ).ask()
 
         if choice is None or choice == "Return":
@@ -396,6 +508,7 @@ def admin_panel(state):
                 "Choose an item to grant:",
                 choices=item_choices,
                 pointer=">",
+                style=menu_style(),
             ).ask()
             if picked and picked != "Cancel":
                 for key in ITEM_ORDER:
@@ -437,6 +550,7 @@ def admin_panel(state):
                 "Choose mini-boss to spawn:",
                 choices=[label for label, _, _, _ in spawn_choices] + ["Cancel"],
                 pointer=">",
+                style=menu_style(),
             ).ask()
             for label, region_key, key, stage in spawn_choices:
                 if picked == label:
@@ -472,6 +586,7 @@ def choose_stage_encounter(state, stage):
         f"Stage {stage} encounter:",
         choices=choices,
         pointer=">",
+        style=menu_style(),
     ).ask()
 
     if choice is None:
@@ -543,18 +658,21 @@ def switch_weapon(state):
         choices.append(f"{compat_line}{equipped_tag}")
 
     console.print()
+    animator.separator(console, "─", "cyan")
     console.print(Panel(
         "\n\n".join(lines),
         title="Weapons & Stance Compatibility",
         border_style="cyan",
         padding=(1, 2),
     ))
+    animator.beat(0.1)
 
     choices.append("Back")
     picked = questionary.select(
         "Equip a weapon:",
         choices=choices,
         pointer=">",
+        style=menu_style(),
     ).ask()
 
     if picked is None or picked == "Back":
@@ -565,10 +683,16 @@ def switch_weapon(state):
         if weapon["name"] in picked:
             state.equip_weapon(key)
             if is_compatible(key, state.stance):
-                console.print(f"[green]Equipped 🟢 {weapon['name']} (Compatible).[/green]")
+                animator.type_line(
+                    console,
+                    f"Equipped 🟢 {weapon['name']} (Compatible).",
+                    "green",
+                )
             else:
-                console.print(
-                    f"[yellow]Equipped 🔴 {weapon['name']} (Not Compatible — no synergy bonus).[/yellow]"
+                animator.type_line(
+                    console,
+                    f"Equipped 🔴 {weapon['name']} (Not Compatible — no synergy bonus).",
+                    "yellow",
                 )
             return
 
@@ -580,7 +704,13 @@ def preparation_menu(state, enemy):
     where one may be used per duel.
     """
     console.print()
-    console.print("[dim]Consumables are used during a duel, one per fight.[/dim]")
+    animator.section(
+        console,
+        "Preparation",
+        "Consumables are used during a duel, one per fight.",
+        "cyan",
+    )
+    animator.beat(0.15)
     speak_label = (
         "Speak to the Ashes" if state.stage <= 10 else "Speak to the Tides"
     )
@@ -601,6 +731,7 @@ def preparation_menu(state, enemy):
             "Prepare for the next fight:",
             choices=choices,
             pointer=">",
+            style=menu_style(),
         ).ask()
 
         if choice is None or choice == "Quit run":
@@ -624,14 +755,19 @@ def show_boss_reward(region, newly_earned):
     blade = ITEMS[region["boss_reward"]]
     note = "" if newly_earned else "\n[dim]Already earned in this run.[/dim]"
     console.print()
+    animator.beat(0.2)
+    animator.separator(console, "═", "yellow")
+    animator.type_line(
+        console, "MAJOR VICTORY REWARD", "bold yellow", slow=True
+    )
     console.print(Panel(
-        "[bold yellow]MAJOR VICTORY REWARD[/bold yellow]\n"
         f"[bold white]{blade['name']}[/bold white] — legendary blade\n"
         f"[dim]{blade['description']}[/dim]{note}",
         title=f"{region['name']} — boss reward",
         border_style="yellow",
         padding=(1, 2),
     ))
+    animator.beat(0.2)
 
 
 def show_completion(state):
@@ -642,48 +778,61 @@ def show_completion(state):
 
     if state.has_item(reward_key):
         blade = ITEMS[reward_key]
-        reward_text = (
-            "[bold yellow]MAJOR VICTORY REWARD[/bold yellow]\n"
-            f"[bold white]{blade['name']}[/bold white] — legendary blade\n"
-            f"[dim]{blade['description']}[/dim]\n\n"
-        )
-    else:
-        reward_text = (
-            "[bold yellow]MAJOR VICTORY REWARD[/bold yellow]\n"
-            "The gate opens before you.\n\n"
-        )
 
     if region["key"] == "ashen":
         story = "The Ronin of the Ash Gate falls. The province is quiet at last."
     else:
         story = (
-            "The Warden of the Drowned Gate falls. The lowlands are still at last.\n"
-            "[dim]The Mistveil Lowlands are complete. The Obsidian Court "
-            "awaits a future update.[/dim]"
+            "The Warden of the Drowned Gate falls. The lowlands are still at last. "
+            "The Mistveil Lowlands are complete. The Obsidian Court awaits a "
+            "future update."
         )
 
     console.print()
-    console.print(Panel.fit(
-        f"[bold green]{title}[/bold green]\n\n"
-        f"{story}\n\n"
-        f"{reward_text}"
-        f"[dim]Final health: {state.health}/{state.max_health} — "
-        "the road beyond is not yet written.[/dim]",
-        border_style="green",
-        padding=(1, 4),
-    ))
+    animator.separator(console, "═", "green")
+    animator.type_line(console, title, "bold green", slow=True)
+    animator.beat(0.35)
+    animator.type_line(console, story, "white", rate=0.8)
+    animator.beat(0.2)
+    if state.has_item(reward_key):
+        animator.type_line(
+            console, "MAJOR VICTORY REWARD", "bold yellow"
+        )
+        animator.type_line(
+            console, f"{blade['name']} — legendary blade", "bold white", slow=True
+        )
+        animator.type_line(console, blade["description"], "dim")
+    else:
+        animator.type_line(console, "The gate opens before you.", "white")
+    animator.beat(0.2)
+    animator.type_line(
+        console,
+        f"Final health: {state.health}/{state.max_health} — "
+        "the road beyond is not yet written.",
+        "dim",
+    )
+    animator.separator(console, "═", "green")
 
 
 def show_run_defeat(state):
     """Explain the run reset after a death."""
     console.print()
-    console.print(Panel.fit(
-        "[bold red]RUN OVER[/bold red]\n\n"
-        f"You fell at Stage {state.stage} of {TOTAL_STAGES}.\n"
-        "[dim]Stage, health, items and techniques will reset for a new run. "
-        "Permanent stance unlocks remain.[/dim]",
-        border_style="red",
-    ))
+    animator.defeat_flourish(console)
+    animator.type_line(
+        console, "RUN OVER", "bold red", slow=True
+    )
+    animator.type_line(
+        console,
+        f"You fell at Stage {state.stage} of {TOTAL_STAGES}.",
+        "white",
+    )
+    animator.type_line(
+        console,
+        "Stage, health, items and techniques will reset for a new run. "
+        "Permanent stance unlocks remain.",
+        "dim",
+    )
+    animator.separator(console, "═", "red")
 
 
 def play_run(state):
@@ -691,11 +840,12 @@ def play_run(state):
     while True:
         region = state.current_region()
         if state.stage == region["start"] and state.stage > 1:
-            show_region_introduction(region)
+            show_region_introduction(region, animator.intro_gate())
 
         enemy = state.current_enemy()
-        show_stage_banner(state, enemy)
-        show_enemy_introduction(enemy)
+        intro = animator.intro_gate()
+        show_stage_banner(state, enemy, intro)
+        show_enemy_introduction(enemy, intro)
 
         preparation = preparation_menu(state, enemy)
         if preparation == "quit":
@@ -737,17 +887,92 @@ def play_run(state):
         state.advance_stage()
 
 
+SPEED_LABELS = {
+    "cinematic": "Cinematic — slow, atmospheric",
+    "normal": "Normal",
+    "fast": "Fast",
+    "instant": "Instant — no delays",
+}
+def presentation_settings_menu():
+    """Choose animation speed, toggle animations, or enable reduced motion."""
+    while True:
+        settings = animator.current_settings()
+        speed_label = SPEED_LABELS.get(settings["animation_speed"], "Normal")
+        animation_state = "On" if settings["animations_enabled"] else "Off"
+        motion_state = "On" if settings["reduced_motion"] else "Off"
+        choices = [
+            f"Animation speed: {speed_label}",
+            f"Animations: {animation_state}",
+            f"Reduced motion: {motion_state}",
+            "Back",
+        ]
+        console.print()
+        animator.section(
+            console,
+            "Presentation settings",
+            "Polish without losing responsiveness.",
+            "cyan",
+        )
+        picked = questionary.select(
+            "Adjust presentation:",
+            choices=choices,
+            pointer=">",
+            style=menu_style(),
+        ).ask()
+
+        if picked is None or picked == "Back":
+            save_settings(animator.current_settings())
+            return
+
+        if picked.startswith("Animation speed"):
+            speed_choices = [SPEED_LABELS[key] for key in VALID_SPEEDS]
+            speed_pick = questionary.select(
+                "Animation speed:",
+                choices=speed_choices + ["Back"],
+                pointer=">",
+                style=menu_style(),
+            ).ask()
+            if speed_pick and speed_pick != "Back":
+                for key in VALID_SPEEDS:
+                    if speed_pick == SPEED_LABELS[key]:
+                        updated = animator.current_settings()
+                        updated["animation_speed"] = key
+                        animator.configure(updated)
+                        break
+        elif picked.startswith("Animations"):
+            updated = animator.current_settings()
+            updated["animations_enabled"] = not updated["animations_enabled"]
+            animator.configure(updated)
+        elif picked.startswith("Reduced motion"):
+            updated = animator.current_settings()
+            updated["reduced_motion"] = not updated["reduced_motion"]
+            animator.configure(updated)
+
+        save_settings(animator.current_settings())
+
+
 def main():
     """Show the start screen and keep offering full runs until the player quits."""
+    animator.configure(load_settings())
     show_title()
     show_instructions()
 
     while True:
         choice = questionary.select(
             "\nEnter the Ashen Province?",
-            choices=["Begin the run", "Unlearn boss techniques", "Quit"],
+            choices=[
+                "Begin the run",
+                "Presentation settings",
+                "Unlearn boss techniques",
+                "Quit",
+            ],
             pointer=">",
+            style=menu_style(),
         ).ask()
+
+        if choice == "Presentation settings":
+            presentation_settings_menu()
+            continue
 
         if choice == "Unlearn boss techniques":
             save_unlocked_stances(set())
@@ -769,11 +994,15 @@ def main():
 
         state = RunState(stance)
         console.print()
-        console.print(Panel.fit(
-            f"You settle into [bold white]{STANCES[stance]['label']}[/bold white].\n"
-            f"[dim]{STANCES[stance]['passive']}[/dim]",
-            border_style="cyan",
-        ))
+        animator.separator(console, "─", "cyan")
+        animator.type_line(
+            console,
+            f"You settle into {STANCES[stance]['label']}.",
+            "bold white",
+            slow=True,
+        )
+        animator.type_line(console, STANCES[stance]["passive"], "dim")
+        animator.separator(console, "─", "cyan")
 
         outcome = play_run(state)
 
@@ -789,6 +1018,7 @@ def main():
             "\nThe road waits. What now?",
             choices=["Restart Run", "Quit"],
             pointer=">",
+            style=menu_style(),
         ).ask()
 
         if again != "Restart Run":

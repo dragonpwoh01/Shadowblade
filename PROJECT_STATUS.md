@@ -82,6 +82,48 @@ silently receive a style bonus.
 - **Gedan + Kusarigama — Chain Entangle**: low sweeps, extra safe Feints,
   deflection and a stronger Still Water.
 
+## Milestone 2 — Cinematic terminal UI and animation system
+
+New modules:
+
+- `animation.py` — reusable `Animator` with typewriter text, timed beats,
+  animated separators, skippable introductions, short combat flourishes,
+  a loading reveal and a shared arrow-key menu style.
+- `settings.py` — presentation preferences in `settings.json` (ignored by
+  Git). Unlocks still live only in `progress.json`; no save change.
+
+### Presentation options
+
+The main menu now offers **Presentation settings**:
+
+- Speed: Cinematic, Normal, Fast or Instant.
+- Animations: On/Off.
+- Reduced motion: On/Off (prints everything, no delays).
+
+Any key skips the rest of a stage introduction. Combat messages use a
+faster reveal rate than atmosphere text, and the action menu never waits
+on an animation.
+
+### Screen flow
+
+- Title and instructions reveal in sequence.
+- Each encounter is staged: region/stage atmosphere → enemy reveal →
+  fighter identity → scout intelligence → preparation menu.
+- Region, boss reward, mini-boss spoils, permanent stance unlock,
+  inventory, completion and death screens use separators and staged
+  reveals instead of instant dumps.
+- Combat adds short `PARRY`, `HIT`, `DASH`, `IAIDO`, `COUNTER`,
+  `HEAVY CHARGE` and `READ` beats, plus an animated victory/defeat close.
+- Weapon and reward menus keep the 🟢 / 🔴 indicators and use the shared
+  menu styling.
+
+### Windows and performance
+
+- `sys.stdout`/`sys.stderr` are switched to UTF-8 with replacement on
+  startup; unencodable separator/emoji characters fall back to ASCII.
+- No new third-party dependencies. No full-screen redraw loop.
+- Combat, rewards and progression logic were not changed.
+
 ## Tests
 
 `tests/test_movesets.py` covers:
@@ -96,7 +138,21 @@ silently receive a style bonus.
 - consumables still work after the weapon context change (regression fix
   for a pre-existing `NameError` in `apply_consumable`)
 
-Result at commit time: **20 tests passed**.
+`tests/test_animation.py` covers:
+
+- instant, reduced-motion and animations-off modes never sleep
+- normal speed animates and still prints the complete text
+- any key skips the rest of an introduction
+- separator width, terminal-safe fallbacks and non-mutating combat beats
+- settings defaults, round trip, invalid values and env override
+
+Result at commit time: **33 tests passed**.
+
+Additional manual smoke checks (instant mode, StringIO console): title,
+instructions, encounter intro, inventory, boss reward, completion,
+mini-boss spoils, weapon menu, reward menu and a full fight all completed
+without errors. Arrow-key navigation still uses the existing Questionary
+prompts; real keypress navigation was not automated in this environment.
 
 ## Deliberately deferred
 
@@ -106,6 +162,8 @@ Result at commit time: **20 tests passed**.
 - Pixel-art / Godot frontend. `presentation_keys()` returns IDs such as
   `nodachi_jodan/attack_1`; no terminal animation is faked.
 - Obsidian Court (Stages 21–30) and the Awakening system.
+- True colour fades: terminals limit this, so transitions use reveals,
+  separators and beats instead of flicker-prone redraw loops.
 
 ## Next milestones
 

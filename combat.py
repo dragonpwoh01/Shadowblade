@@ -18,6 +18,7 @@ from rich.panel import Panel
 import questionary
 
 from content import ITEMS, TECHNIQUES
+from animation import animator, menu_style
 from movesets import get_moveset, net_safe_feint_limit, technique_damage_bonus
 from synergies import get_synergy
 
@@ -541,6 +542,7 @@ def ask_consumable(items, health, max_health, techniques):
         "Use which consumable?",
         choices=labels + ["Back"],
         pointer=">",
+        style=menu_style(),
     ).ask()
     if choice is None or choice == "Back":
         return None
@@ -555,6 +557,7 @@ def ask_consumable(items, health, max_health, techniques):
                 "Restore which technique?",
                 choices=technique_labels + ["Back"],
                 pointer=">",
+                style=menu_style(),
             ).ask()
             if pick is None or pick == "Back":
                 return None
@@ -1042,6 +1045,7 @@ def ask_player_action(actions=None):
         "Choose your action:",
         choices=actions or ACTIONS,
         pointer=">",
+        style=menu_style(),
     ).ask()
 
 
@@ -1058,12 +1062,15 @@ def show_phase_transition(enemy, phase, opening=False):
             f"[red]{special['name']}[/red] — a telegraphed special joins his lines."
         )
     console.print()
+    animator.beat(0.18)
+    animator.separator(console, "━", "red")
     console.print(Panel(
         "\n".join(lines),
         title=f"[bold red]{title}[/bold red]",
         border_style="red",
         padding=(1, 2),
     ))
+    animator.beat(0.2)
 
 
 def play_fight(enemy, stance, player_state, rng=None):
@@ -1380,10 +1387,11 @@ def play_fight(enemy, stance, player_state, rng=None):
 
         history.append((turn, intent))
 
-        console.print()
+        animator.combat_beat(console, action, result, intent=intent)
         console.print(f"[bold white]Turn {turn} — {action}[/bold white]")
         for text, color in result["messages"]:
-            console.print(f"  [{color}]{text}[/{color}]")
+            console.print("  ", end="")
+            animator.type_line(console, text, color, rate=0.6)
 
         turn += 1
 
