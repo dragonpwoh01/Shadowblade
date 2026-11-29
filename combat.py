@@ -18,6 +18,7 @@ from rich.panel import Panel
 import questionary
 
 from content import ITEMS, TECHNIQUES
+from synergies import get_synergy
 
 console = Console()
 
@@ -100,6 +101,11 @@ GOGAN_COUNTER_PENALTY = 2
 GOGAN_IAIDO_BONUS = 2
 KAGERO_SAFE_FEINTS = 2
 KAGERO_IAIDO_PENALTY = 2
+MIZUKAGE_COUNTER_BONUS = 2
+MIZUKAGE_DASH_PENALTY = 1
+KAGEBUSHI_SAFE_FEINTS = 2
+KAGEBUSHI_FEINT_FOLLOWUP_BONUS = 2
+KAGEBUSHI_PUNISHMENT = 2
 
 PLAYER_NAME = "You"
 ENEMY_NAME = "Ronin of the Ash Gate"
@@ -151,14 +157,34 @@ STANCES = {
         ),
         "secret": True,
     },
+    "Mizukage": {
+        "label": "MIZUKAGE — Flowing Shadow",
+        "summary": "A fluid defensive stance focused on evasion, counterattacks and exploiting enemy openings.",
+        "passive": (
+            "Parry counters deal +2. First clean parry while wounded restores 1 HP. "
+            "Dash Slash deals 1 less."
+        ),
+        "secret": True,
+    },
+    "Kagebushi": {
+        "label": "KAGEBUSHI — Phantom Deceiver",
+        "summary": "A tactical stance focused on Feints, misdirection and punishing enemies that commit to attacks.",
+        "passive": (
+            "Two safe Feint openings. Attacks from a Feint opening deal +2. "
+            "Failed parries deal +2 damage to you."
+        ),
+        "secret": True,
+    },
 }
 STANCE_ORDER = ["Chudan", "Jodan", "Gedan", "Hasso"]
-SECRET_STANCE_ORDER = ["Gogan", "Kagero"]
+SECRET_STANCE_ORDER = ["Gogan", "Kagero", "Mizukage", "Kagebushi"]
 
 # Each mini-boss permanently teaches one secret stance.
 MINIBOSS_STANCE_UNLOCKS = {
     "brute": "Gogan",
     "fang": "Kagero",
+    "heron": "Mizukage",
+    "widow": "Kagebushi",
 }
 
 INTENT_NAMES = {
@@ -437,6 +463,11 @@ def apply_consumable(key, items, health, max_health, techniques, technique_key=N
     """Apply one consumable. Pure rules, no input or printing."""
     items = dict(items)
     techniques = dict(techniques)
+    synergy = get_synergy(equipped_weapon, stance) if equipped_weapon else None
+    synergy_parry_bonus = synergy.get("parry_counter_bonus", 0) if synergy else 0
+    synergy_dash_bonus = synergy.get("dash_bonus", 0) if synergy else 0
+    synergy_iaido_bonus = synergy.get("iaido_opening_bonus", 0) if synergy else 0
+
     result = {
         "used": False,
         "health": health,
@@ -554,7 +585,7 @@ def chudan_heal(player_health, heal_used, parry_success, stance, max_health=PLAY
     wasted on the opening exchange at full health.
     """
     if (
-        stance == "Chudan"
+        stance in ("Chudan", "Mizukage")
         and parry_success
         and not heal_used
         and player_health < max_health
@@ -576,6 +607,7 @@ def resolve_turn(
     feint_adapted=False,
     katana_bonus=0,
     tachi_bonus=0,
+    equipped_weapon=None,
 ):
     """Work out one exchange.
 
@@ -588,6 +620,11 @@ def resolve_turn(
     relics; damage_reduction comes from Jade Protection. katana_bonus is
     the Ash Gate Katana's extra Dash Slash damage.
     """
+    synergy = get_synergy(equipped_weapon, stance) if equipped_weapon else None
+    synergy_parry_bonus = synergy.get("parry_counter_bonus", 0) if synergy else 0
+    synergy_dash_bonus = synergy.get("dash_bonus", 0) if synergy else 0
+    synergy_iaido_bonus = synergy.get("iaido_opening_bonus", 0) if synergy else 0
+
     result = {
         "player_damage": 0,
         "enemy_damage": 0,
@@ -625,11 +662,11 @@ def resolve_turn(
         wanted = "high" if action == "Parry High" else "low"
         if intent == wanted:
             counter = PARRY_COUNTER_DAMAGE
-            if stance == "Hasso":
-                counter += HASSO_COUNTER_BONUS
+            if stance in ("Hasso", "Mizukage"):
+                counter += HASSO_COUNTER_BONUS if stance == "Hasso" else MIZUKAGE_COUNTER_BONUS
             if stance == "Gogan":
                 counter = max(1, counter - GOGAN_COUNTER_PENALTY)
-            counter += counter_bonus
+            counter += counter_bonus + synergy_parry_bonus
             result["enemy_damage"] = counter
             result["parry_success"] = True
             result["counter_success"] = True
@@ -650,9 +687,10 @@ def resolve_turn(
         else:
             damage = hit_damage
             notes = []
-            if stance == "Jodan":
-                damage += JODAN_PUNISHMENT
-                notes.append((f"Jodan's open guard adds {JODAN_PUNISHMENT} damage.", "yellow"))
+            if stance in ("Jodan", "Kagebushi"):
+                punish = JODAN_PUNISHMENT if stance == "Jodan" else KAGEBUSHI_PUNISHMENT
+                damage += punish
+                notes.append((f"{stance}'s open guard adds {punish} damage.", "yellow"))
             if stance == "Gedan" and gedan_guard:
                 damage = max(1, damage - GEDAN_REDUCTION)
                 notes.append((f"Gedan turns aside {GEDAN_REDUCTION} damage.", "cyan"))
@@ -665,7 +703,9 @@ def resolve_turn(
             result["messages"].extend(notes)
 
     elif action == "Dash Slash":
-        dash_damage = DASH_SLASH_DAMAGE + katana_bonus
+        dash_damage = DASH_SLASH_DAMAGE + katana_bonus + synergy_dash_bonus
+        if stance == "Mizukage":
+            dash_damage = max(1, dash_damage - MIZUKAGE_DASH_PENALTY)
         blade_note = ""
         if katana_bonus:
             blade_note = f" The Ash Gate Katana adds {katana_bonus} damage."
@@ -1054,7 +1094,7 @@ def play_fight(enemy, stance, player_state, rng=None):
     consumable_used = False  # one consumable per duel, reset by a new fight
     feint_openings = 0       # safe Feint-created openings used this duel
     safe_feint_limit = (
-        KAGERO_SAFE_FEINTS if stance == "Kagero" else FEINT_SAFE_OPENINGS
+        KAGERO_SAFE_FEINTS if stance in ("Kagero", "Kagebushi") else FEINT_SAFE_OPENINGS
     )
     safe_feint_limit = max(0, safe_feint_limit + feint_limit_delta)
     reed_sandals_used = False
@@ -1186,6 +1226,7 @@ def play_fight(enemy, stance, player_state, rng=None):
             feint_adapted,
             katana_bonus,
             tachi_bonus,
+            player_state.get("equipped_weapon"),
         )
         if reed_blocked:
             result["messages"].append((

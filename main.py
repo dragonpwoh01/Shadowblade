@@ -17,7 +17,6 @@ from combat import (
 )
 from content import (
     BONUSES,
-    DEVELOPER_CODE,
     FIGHTER_TYPES,
     ITEMS,
     ITEM_ORDER,
@@ -28,13 +27,19 @@ from content import (
     TOTAL_STAGES,
     region_for_stage,
 )
-from progress import load_unlocked_stances, unlock_stance
+from progress import load_unlocked_stances, save_unlocked_stances, unlock_stance
 from run_state import RunState
+from synergies import (
+    WEAPONS,
+    format_weapon_compatibility,
+    get_synergy,
+    is_compatible,
+)
 
 console = Console()
 
-# Testing-only shortcut. It never changes combat or rewards.
-STAGE_TELEPORT_WORD = "aarav"
+# Admin shortcut word.
+ADMIN_CODE = "exodia"
 
 
 def reward_data(key):
@@ -343,55 +348,103 @@ def choose_reward(state):
     console.print(f"[{color}]{result['message']}[/{color}]")
 
 
-def developer_panel(state):
-    """Offline playtesting panel for the two Stage 5 mini-bosses.
-
-    Fights are real duels: current stance, health, items and techniques.
-    They never advance, consume or reroll the normal Stage 5 encounter.
-    """
+def admin_panel(state):
+    """Offline admin panel opened by speaking the secret word."""
     console.print()
     console.print(Panel(
-        "[bold yellow]DEVELOPER MODE — PLAYTESTING[/bold yellow]\n"
-        "[dim]Offline developer tool. Not part of normal play.[/dim]",
+        "[bold yellow]ADMIN PANEL[/bold yellow]\n"
+        "[dim]Teleport, grant items, heal, or spawn mini-bosses.[/dim]",
         border_style="yellow",
         padding=(1, 2),
     ))
 
     options = [
-        "Fight The Ashen Brute",
-        "Fight The Silent Fang",
-        "Return to Stage 5",
+        "Teleport to any stage",
+        "Get any item",
+        "Heal any health",
+        "Spawn mini-boss (Stage 5 / 15)",
+        "Return",
     ]
 
     while True:
         choice = questionary.select(
-            "Developer actions:",
+            "Admin actions:",
             choices=options,
             pointer=">",
         ).ask()
 
-        if choice is None or choice == "Return to Stage 5":
+        if choice is None or choice == "Return":
             return "return"
 
-        key = "brute" if "Brute" in choice else "fang"
-        enemy = dict(MINIBOSSES[key])
-        enemy["profile_key"] = key
+        if choice == "Teleport to any stage":
+            raw = questionary.text(
+                f"Enter stage number (1-{TOTAL_STAGES}):",
+                default="",
+            ).ask()
+            if raw and raw.strip().isdigit():
+                stage = int(raw.strip())
+                if 1 <= stage <= TOTAL_STAGES:
+                    state.stage = stage
+                    console.print(f"[green]Teleported to Stage {stage}.[/green]")
+                    return "teleport"
+            console.print(f"[yellow]Enter a valid stage (1-{TOTAL_STAGES}).[/yellow]")
 
-        show_enemy_introduction(enemy)
-        outcome = conduct_fight(state, enemy)
-        show_fight_result(outcome, enemy)
+        elif choice == "Get any item":
+            item_choices = [ITEMS[k]["name"] for k in ITEM_ORDER] + ["Cancel"]
+            picked = questionary.select(
+                "Choose an item to grant:",
+                choices=item_choices,
+                pointer=">",
+            ).ask()
+            if picked and picked != "Cancel":
+                for key in ITEM_ORDER:
+                    if ITEMS[key]["name"] == picked:
+                        state.add_item(key)
+                        console.print(f"[green]Granted {picked}.[/green]")
+                        break
 
-        if outcome == "abandoned":
-            return "return"
-        if outcome == "defeat":
-            return "defeat"
+        elif choice == "Heal any health":
+            raw = questionary.text(
+                f"Current HP: {state.health}/{state.max_health}. "
+                "Enter amount to heal (or 'full'):",
+                default="full",
+            ).ask()
+            if raw is None:
+                continue
+            text = raw.strip().lower()
+            if text == "full":
+                state.health = state.max_health
+                console.print(
+                    f"[green]Health restored to {state.health}/{state.max_health}.[/green]"
+                )
+            elif text.isdigit():
+                state.health = min(state.max_health, state.health + int(text))
+                console.print(
+                    f"[green]Health is now {state.health}/{state.max_health}.[/green]"
+                )
+            else:
+                console.print("[yellow]Enter a number or 'full'.[/yellow]")
 
-        rewards = state.grant_miniboss_rewards(key)
-        show_miniboss_rewards(rewards, key)
-        unlock_miniboss_stance(key)
-        healed = state.heal_after_victory()
-        if healed:
-            console.print(f"[green]Ashen Heart restores {healed} HP.[/green]")
+        elif choice == "Spawn mini-boss (Stage 5 / 15)":
+            spawn_choices = [
+                ("Stage 5: The Ashen Brute", "ashen", "brute", 5),
+                ("Stage 5: The Silent Fang", "ashen", "fang", 5),
+                ("Stage 15: The Pale Heron", "mistveil", "heron", 15),
+                ("Stage 15: The Bell Widow", "mistveil", "widow", 15),
+            ]
+            picked = questionary.select(
+                "Choose mini-boss to spawn:",
+                choices=[label for label, _, _, _ in spawn_choices] + ["Cancel"],
+                pointer=">",
+            ).ask()
+            for label, region_key, key, stage in spawn_choices:
+                if picked == label:
+                    state.set_miniboss_encounter(region_key, key)
+                    state.stage = stage
+                    console.print(
+                        f"[green]Spawned {MINIBOSSES[key]['name']} at Stage {stage}.[/green]"
+                    )
+                    return "teleport"
 
 
 def miniboss_choice_label(key):
@@ -438,78 +491,105 @@ def choose_stage_five_encounter(state):
 
 
 def ask_for_test_stage(state):
-    """Ask for a stage number and move the current run there.
+    """Prompt for the secret word to open the admin panel."""
+    spirit = "ashes" if state.stage <= 10 else "tides"
+    answer = questionary.text("Speak the secret word:", default="").ask()
+    if answer is None:
+        return None
 
-    Returns "teleport" when the run moved, "defeat" if the developer
-    panel ended the run, and None when the player cancels or enters an
-    invalid answer.
-    """
-    prompt = (
-        f"Enter a stage number (1-{TOTAL_STAGES}), "
-        "or speak the secret word:"
-    )
-    while True:
-        answer = questionary.text(prompt, default="").ask()
-        if answer is None:
-            return None
+    text = answer.strip().lower()
+    if text == ADMIN_CODE:
+        result = admin_panel(state)
+        if result == "teleport":
+            return "teleport"
+        if result == "defeat":
+            return "defeat"
+        return None
 
-        text = answer.strip().lower()
-        if not text:
-            console.print("[dim]The ashes stay silent.[/dim]")
-            return None
+    console.print(f"[dim]The {spirit} stay silent.[/dim]")
+    return None
 
-        if text == STAGE_TELEPORT_WORD:
-            state.stage_teleport_unlocked = True
-            console.print("[green]The ashes open the hidden paths.[/green]")
-            prompt = f"Enter a stage number (1-{TOTAL_STAGES}):"
-            continue
 
-        if text == DEVELOPER_CODE:
-            result = developer_panel(state)
-            if result == "defeat":
-                return "defeat"
-            return None
+def switch_weapon(state):
+    """View collected weapons, compatibility indicators, and switch equipped weapon."""
+    if not state.weapons:
+        console.print("[dim]You have not collected any weapons yet.[/dim]")
+        return
 
-        if not text.isdigit():
-            console.print(
-                f"[yellow]The ashes need a stage number from 1 to {TOTAL_STAGES}.[/yellow]"
-            )
-            return None
+    lines = [
+        f"[bold cyan]Current Stance:[/bold cyan] {STANCES[state.stance]['label']}",
+        "[dim]🟢 Compatible (activates synergy)  |  🔴 Not Compatible (no synergy bonus)[/dim]",
+    ]
+    choices = []
+    for key in state.weapons:
+        weapon = WEAPONS.get(key) or ITEMS[key]
+        equipped_tag = " [EQUIPPED]" if state.equipped_weapon == key else ""
+        compat_line = format_weapon_compatibility(key, weapon["name"], state.stance)
+        synergy = get_synergy(key, state.stance)
+        if synergy:
+            synergy_note = f"[green]Synergy — {synergy['name']}:[/green] {synergy['description']}"
+        else:
+            synergy_note = "[red]No stance synergy[/red]"
+        lines.append(
+            f"[bold white]{compat_line}[/bold white]{equipped_tag}\n"
+            f"  [dim]{weapon['description']}[/dim]\n"
+            f"  {synergy_note}"
+        )
+        choices.append(f"{compat_line}{equipped_tag}")
 
-        stage = int(text)
-        if stage < 1 or stage > TOTAL_STAGES:
-            console.print(
-                f"[yellow]The ashes only know stages 1 to {TOTAL_STAGES}.[/yellow]"
-            )
-            return None
+    console.print()
+    console.print(Panel(
+        "\n\n".join(lines),
+        title="Weapons & Stance Compatibility",
+        border_style="cyan",
+        padding=(1, 2),
+    ))
 
-        if stage in (5, 15) and not choose_stage_encounter(state, stage):
-            return None
+    choices.append("Back")
+    picked = questionary.select(
+        "Equip a weapon:",
+        choices=choices,
+        pointer=">",
+    ).ask()
 
-        state.stage = stage
-        console.print(f"[green]The ashes carry you to Stage {stage}.[/green]")
-        return "teleport"
+    if picked is None or picked == "Back":
+        return
+
+    for key in state.weapons:
+        weapon = WEAPONS.get(key) or ITEMS[key]
+        if weapon["name"] in picked:
+            state.equip_weapon(key)
+            if is_compatible(key, state.stance):
+                console.print(f"[green]Equipped 🟢 {weapon['name']} (Compatible).[/green]")
+            else:
+                console.print(
+                    f"[yellow]Equipped 🔴 {weapon['name']} (Not Compatible — no synergy bonus).[/yellow]"
+                )
+            return
 
 
 def preparation_menu(state, enemy):
-    """Between-stage menu: inventory and the testing shortcuts.
+    """Between-stage menu: inventory and speaking to the Ashes/Tides.
 
     Consumables are deliberately not usable here: they belong to combat,
     where one may be used per duel.
     """
     console.print()
     console.print("[dim]Consumables are used during a duel, one per fight.[/dim]")
+    speak_label = (
+        "Speak to the Ashes" if state.stage <= 10 else "Speak to the Tides"
+    )
     while True:
         choices = [
             "Continue to the duel",
             "View inventory & techniques",
         ]
-        if (
-            state.stage in (1, 5, 15)
-            or getattr(state, "stage_teleport_unlocked", False)
-        ):
-            choices.append("Speak to the Ashes")
-        choices.append("Quit run")
+        if state.weapons:
+            choices.append("Switch weapon")
+        choices.extend([
+            speak_label,
+            "Quit run",
+        ])
 
         console.print()
         choice = questionary.select(
@@ -524,7 +604,9 @@ def preparation_menu(state, enemy):
             return "continue"
         if choice == "View inventory & techniques":
             show_inventory(state)
-        elif choice == "Speak to the Ashes":
+        elif choice == "Switch weapon":
+            switch_weapon(state)
+        elif choice == speak_label:
             result = ask_for_test_stage(state)
             if result == "teleport":
                 return "teleport"
@@ -655,15 +737,24 @@ def main():
     show_title()
     show_instructions()
 
-    choice = questionary.select(
-        "\nEnter the Ashen Province?",
-        choices=["Begin the run", "Quit"],
-        pointer=">",
-    ).ask()
+    while True:
+        choice = questionary.select(
+            "\nEnter the Ashen Province?",
+            choices=["Begin the run", "Unlearn boss techniques", "Quit"],
+            pointer=">",
+        ).ask()
 
-    if choice != "Begin the run":
-        console.print("[dim]You walk away from the Ashen Province.[/dim]")
-        return
+        if choice == "Unlearn boss techniques":
+            save_unlocked_stances(set())
+            console.print(
+                "[yellow]All learned mini-boss fighting styles have been unlearned.[/yellow]"
+            )
+            continue
+
+        if choice != "Begin the run":
+            console.print("[dim]You walk away from the Ashen Province.[/dim]")
+            return
+        break
 
     while True:
         stance = choose_stance()

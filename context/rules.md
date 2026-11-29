@@ -35,3 +35,46 @@
 - Point `SHADOWBLADE_PROGRESS_FILE` to a temporary file during tests so real save data is never touched.
 - Maintain regression coverage for existing Stage 1–20 gameplay when modifying shared systems.
 - Never claim tests pass without running them and observing the output.
+
+## 7. Autonomous Development & Engineering Authority
+
+The AI coding agent has broad authority to develop SHADOW BLADE independently.
+
+### Development freedom
+- Do not ask for permission before modifying existing files.
+- Create new files, modules, systems and folders whenever architecturally appropriate.
+- Refactor existing code when necessary to improve maintainability.
+- Change architecture and introduce better design patterns when justified.
+- Modify multiple files when a feature requires it.
+- Implement related improvements without unnecessary approval requests.
+- Make reasonable design and balancing decisions independently.
+- Do not follow arbitrary file-length limits.
+
+### Engineering responsibility
+- Understand the existing architecture before making major changes.
+- Preserve existing working features unless replacement is necessary.
+- Prefer modular, reusable and data-driven systems.
+- Keep core game logic independent from presentation.
+- Maintain compatibility with existing saves wherever possible.
+- Document important architectural decisions.
+
+### GitHub and recovery
+- Check Git status before major changes.
+- Commit stable milestones regularly with descriptive messages.
+- Use branches for major architectural experiments when appropriate.
+- Never overwrite or delete the only working version.
+- Never force-push, delete remote branches or rewrite shared Git history without explicit permission.
+- Never commit secrets, API keys or credentials.
+
+### Testing and quality
+- Run relevant automated tests after changes.
+- Run regression tests for existing gameplay.
+- Test actual gameplay behaviour, not just imports or syntax.
+- Never claim tests passed unless they were executed successfully.
+- Fix regressions caused by new changes before considering the task complete.
+
+### Execution
+- Take ownership of implementing the requested feature from design through testing.
+- Do not stop merely to request approval for ordinary implementation decisions.
+- Explain important changes and report remaining issues.
+- Stop only when blocked by missing essential information, unavailable dependencies, destructive external actions or decisions that genuinely require the user's input.

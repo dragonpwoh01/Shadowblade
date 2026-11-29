@@ -43,6 +43,8 @@ class RunState:
         self.health = PLAYER_MAX_HEALTH
         self.stage = 1
         self.items = {}        # item key -> count
+        self.weapons = ["kage"]  # collected weapon keys (KAGE is standard)
+        self.equipped_weapon = "kage"
         self.techniques = {}   # technique key -> charges
         self.sharpened_edge = 0  # banked +2 attack bonuses
         self.completed = False
@@ -217,11 +219,23 @@ class RunState:
         """Award the Stage 10 legendary blade. Returns True if newly added."""
         return self.add_item("ash_gate_katana")
 
+    def equip_weapon(self, key):
+        """Equip a collected boss weapon. Returns True if equipped."""
+        if key not in self.weapons:
+            return False
+        self.equipped_weapon = key
+        return True
+
     def grant_boss_reward(self, region_key=None):
-        """Award the major-boss blade for a region."""
+        """Award the major-boss blade for a region and equip it."""
         if region_key is None:
             region_key = self.current_region_key()
-        return self.add_item(REGION_BOSS_REWARDS[region_key])
+        key = REGION_BOSS_REWARDS[region_key]
+        newly_added = self.add_item(key)
+        if key not in self.weapons:
+            self.weapons.append(key)
+        self.equipped_weapon = key
+        return newly_added
 
     def grant_miniboss_rewards(self, miniboss_key):
         """Grant the mini-boss technique and a useful reward, never nothing.
@@ -310,10 +324,11 @@ class RunState:
             "jade_protection": self.has_item("jade_protection"),
             "warrior_resolve": self.has_item("warrior_resolve"),
             "mask_focus": self.has_item("mask_focus"),
-            "ash_gate_katana": self.has_item("ash_gate_katana"),
+            "equipped_weapon": self.equipped_weapon,
+            "ash_gate_katana": self.equipped_weapon == "ash_gate_katana",
             "reed_sandals": self.has_item("reed_sandals"),
             "bell_charm": self.has_item("bell_charm"),
-            "tidebound_tachi": self.has_item("tidebound_tachi"),
+            "tidebound_tachi": self.equipped_weapon == "tidebound_tachi",
         }
 
     def apply_combat_result(self, result):
