@@ -28,6 +28,7 @@ from content import (
     region_for_stage,
 )
 from enemy_memory import EnemyMemory
+from rpg_screens import codex_menu
 from progress import load_unlocked_stances, save_unlocked_stances, unlock_stance
 from animation import animator, menu_style
 from movesets import moveset_summary
@@ -807,6 +808,7 @@ def preparation_menu(state, enemy):
         choices = [
             "Continue to the duel",
             "View inventory & techniques",
+            "Open the Steel Codex",
         ]
         if state.weapons:
             choices.append("Switch weapon")
@@ -829,6 +831,8 @@ def preparation_menu(state, enemy):
             return "continue"
         if choice == "View inventory & techniques":
             show_inventory(state)
+        elif choice == "Open the Steel Codex":
+            codex_menu(console, state)
         elif choice == "Switch weapon":
             switch_weapon(state)
         elif choice == speak_label:
@@ -1057,6 +1061,7 @@ def main():
             "\nEnter the Ashen Province?",
             choices=[
                 "Begin the run",
+                "Steel Codex (records & bestiary)",
                 "Presentation settings",
                 "Unlearn boss techniques",
                 "Quit",
@@ -1064,6 +1069,10 @@ def main():
             pointer=">",
             style=menu_style(),
         ).ask()
+
+        if choice == "Steel Codex (records & bestiary)":
+            codex_menu(console)
+            continue
 
         if choice == "Presentation settings":
             presentation_settings_menu()
