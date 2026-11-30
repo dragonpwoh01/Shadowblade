@@ -7,3 +7,6 @@ venv/
 *.log
 settings.json
 settings.json.tmp
+enemy_memory.json
+enemy_memory.json.bak
+enemy_memory.json.tmp
