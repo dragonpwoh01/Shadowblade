@@ -219,6 +219,10 @@ py main.py
 
 Follow the on-screen menus and use the arrow keys to navigate interactive selections.
 
+### Presentation settings
+
+Open **Presentation settings** from the main menu to choose Cinematic, Normal, Fast or Instant animation speed, turn animations off, or enable reduced motion. During a stage introduction, press any key to skip the remaining scenes. Combat messages remain readable and the action menu never waits for an animation.
+
 ## 🛠️ Development
 
 Shadow Blade is built using:
@@ -255,8 +259,11 @@ The latest reported development milestone includes:
 - Compatibility indicators.
 - Permanent stance progression.
 - Ashen Province and Mistveil Lowlands content.
+- Cinematic terminal presentation: staged encounter introductions,
+  progressive panel reveals, animated combat beats, skippable scenes and
+  configurable animation speed, reduced motion and animations-off modes.
 
-Further development includes functional combo-state tracking, cinematic combat presentation, pixel-art animation preparation, future regions and the Awakening system.
+Further development includes functional combo-state tracking, pixel-art animation preparation, future regions and the Awakening system.
 
 Features and availability may change as development continues.
 

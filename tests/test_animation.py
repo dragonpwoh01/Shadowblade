@@ -147,6 +147,57 @@ class AnimatorStructureTests(unittest.TestCase):
         line = console_text(console).strip()
         self.assertEqual(line, "-" * 12)
 
+    def test_reveal_block_prints_every_staged_line(self):
+        animator = Animator({"animation_speed": "instant"})
+        console = make_console(width=80)
+        animator.reveal_block(
+            console,
+            "Inventory",
+            [("Health: 15/15", "bold cyan"), "", "Cipher charm"],
+            "cyan",
+        )
+        text = console_text(console)
+        self.assertIn("INVENTORY", text)
+        self.assertIn("Health: 15/15", text)
+        self.assertIn("Cipher charm", text)
+        self.assertIn("│", text)
+
+    def test_flash_line_collapses_to_final_frame_without_a_terminal(self):
+        clock = FakeClock()
+        animator = Animator(
+            {"animation_speed": "cinematic"},
+            sleep_fn=clock,
+            key_reader=lambda: False,
+            key_consumer=lambda: None,
+        )
+        console = make_console(width=80)
+        animator.flash_line(console, ["first", "middle", "PARRY"], "green")
+        self.assertEqual(clock.delays, [])
+        text = console_text(console)
+        self.assertIn("PARRY", text)
+        self.assertNotIn("middle", text)
+
+    def test_flash_line_respects_skipped_gate(self):
+        clock = FakeClock()
+        animator = Animator(
+            {"animation_speed": "cinematic"},
+            sleep_fn=clock,
+            key_reader=lambda: False,
+            key_consumer=lambda: None,
+        )
+        console = make_console(width=80)
+        animator.flash_line(
+            console, ["first", "IAIDO"], "yellow", gate={"skip": True}
+        )
+        self.assertEqual(clock.delays, [])
+        self.assertIn("IAIDO", console_text(console))
+
+    def test_transition_prints_label(self):
+        animator = Animator({"animation_speed": "instant"})
+        console = make_console(width=80)
+        animator.transition(console, "The armory", "cyan")
+        self.assertIn("THE ARMORY", console_text(console))
+
     def test_terminal_safe_replaces_unencodable_characters(self):
         fake_console = SimpleNamespace(
             file=SimpleNamespace(encoding="cp1252"),
@@ -169,6 +220,40 @@ class AnimatorStructureTests(unittest.TestCase):
         animator.combat_beat(console, "Parry High", result, intent="high")
         self.assertEqual(result, before)
         self.assertIn("PARRY", console_text(console))
+
+    def test_combat_beat_covers_each_action_flourish(self):
+        animator = Animator({"animation_speed": "instant"})
+        cases = [
+            ("Dash Slash", {"enemy_damage": 4}, None, "DASH"),
+            ("Iaido Strike", {"enemy_damage": 9}, None, "IAIDO"),
+            (
+                "Parry Low",
+                {"player_damage": 0, "enemy_damage": 2, "parry_success": True},
+                "low",
+                "PARRY",
+            ),
+            ("Parry High", {"player_damage": 6}, "heavy", "HEAVY CHARGE"),
+            ("Feint", {"opening_granted": True}, "feint", "OPENING"),
+            (
+                "Iron Reversal",
+                {"technique_used": "iron_reversal"},
+                "high",
+                "IRON REVERSAL",
+            ),
+            ("Parry High", {"baited": True}, "feint", "READ"),
+        ]
+        for action, extra, intent, label in cases:
+            result = {
+                "player_damage": 0,
+                "enemy_damage": 0,
+                "messages": [],
+            }
+            result.update(extra)
+            before = dict(result)
+            console = make_console()
+            animator.combat_beat(console, action, result, intent=intent)
+            self.assertIn(label, console_text(console))
+            self.assertEqual(result, before)
 
 
 class SettingsTests(unittest.TestCase):

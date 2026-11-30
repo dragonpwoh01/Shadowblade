@@ -1,6 +1,6 @@
 # SHADOW BLADE — PROJECT STATUS
 
-Last updated: 2026-11-29
+Last updated: 2026-11-30
 Backup remote: `https://github.com/dragonpwoh01/Shadowblade.git`
 
 ## Current build
@@ -124,6 +124,27 @@ on an animation.
 - No new third-party dependencies. No full-screen redraw loop.
 - Combat, rewards and progression logic were not changed.
 
+### Milestone 2 refinement — cinematic presentation pass
+
+The animation layer was extended without touching combat balance:
+
+- `reveal_block()` stages panel content line by line with a left rule, so
+  inventory, rewards, stance descriptions and weapon details appear in
+  sequence instead of being dumped at once.
+- `transition()` gives each screen a consistent animated divider.
+- `flash_line()` animates combat and reward events in place on a real
+  terminal and collapses to one clean line when output is redirected.
+- Combat now has distinct PARRY, READ, COUNTER, IAIDO, DASH, HEAVY
+  CHARGE, FEINT/OPENING, CUT and HIT beats. The result dictionary is
+  never mutated.
+- Weapon selection lists compact compatibility labels, then reveals the
+  selected weapon's speed, range, synergy and moveset before equipping.
+- The title, encounter intro, boss rewards, mini-boss spoils, secret
+  stance unlock, inventory, preparation, completion and death screens
+  use staged reveals and dramatic pauses.
+- Introductions remain skippable with any key, and all new helpers obey
+  animations off, reduced motion and instant speed.
+
 ## Tests
 
 `tests/test_movesets.py` covers:
@@ -146,12 +167,22 @@ on an animation.
 - separator width, terminal-safe fallbacks and non-mutating combat beats
 - settings defaults, round trip, invalid values and env override
 
-Result at commit time: **33 tests passed**.
+`tests/test_ui_smoke.py` covers:
 
-Additional manual smoke checks (instant mode, StringIO console): title,
-instructions, encounter intro, inventory, boss reward, completion,
-mini-boss spoils, weapon menu, reward menu and a full fight all completed
-without errors. Arrow-key navigation still uses the existing Questionary
+- title, instructions, region introduction and encounter intro screens
+- inventory, armory/weapon detail, reward, mini-boss and boss screens
+- completion, defeat and duel-result screens
+- stance, preparation and presentation-settings screens
+- skipped introductions printing their full content without delays
+- every staged temporary file is written to a temporary directory, not
+  the project folder
+
+Result at commit time: **43 tests passed**.
+
+Additional manual smoke checks (fast mode, StringIO console): a full
+29-turn duel using scripted parries completed in 0.62 s and printed the
+combat markers, confirming the action menu and animation paths remain
+responsive. Arrow-key navigation still uses the existing Questionary
 prompts; real keypress navigation was not automated in this environment.
 
 ## Deliberately deferred

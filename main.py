@@ -56,6 +56,11 @@ def show_title():
     """Draw the starting screen as a short cinematic title."""
     animator.screen_clear(console)
     animator.separator(console, "═", "red")
+    animator.flash_line(
+        console,
+        ["·  ·  ·", "—  —  —", "───  A DUEL OF READ AND RUIN  ───"],
+        style="dim red",
+    )
     animator.type_line(console, "SHADOW BLADE", "bold red", slow=True)
     animator.type_line(console, "SAMURAI DUELIST", "bold white", slow=True)
     animator.beat(0.3)
@@ -127,20 +132,29 @@ def choose_stance(unlocked=None):
         "Your stance lasts the whole run. It cannot be changed between stages.",
         "cyan",
     )
+    animator.type_line(
+        console,
+        "Press any key to skip the stance descriptions.",
+        "dim",
+    )
+    gate = animator.intro_gate()
 
     for stance_key in stance_keys:
         stance = STANCES[stance_key]
+        lines = [
+            (stance["summary"], "dim"),
+            (stance["passive"], "white"),
+        ]
         if stance.get("secret"):
-            secret_note = "\n[bold yellow](permanent secret stance)[/bold yellow]"
-        else:
-            secret_note = ""
-        console.print(Panel(
-            f"[dim]{stance['summary']}[/dim]\n[white]{stance['passive']}[/white]"
-            f"{secret_note}",
-            title=f"[bold white]{stance['label']}[/bold white]",
-            border_style="yellow" if stance.get("secret") else "grey37",
-            padding=(0, 2),
-        ))
+            lines.append(("Permanent secret stance.", "bold yellow"))
+        animator.reveal_block(
+            console,
+            stance["label"],
+            lines,
+            "yellow" if stance.get("secret") else "cyan",
+            gate=gate,
+        )
+        animator.beat(0.08, gate=gate)
 
     labels = [STANCES[key]["label"] for key in stance_keys]
     choice = questionary.select(
@@ -177,6 +191,7 @@ def show_stage_banner(state, enemy, gate=None):
         "dim",
         gate=gate,
     )
+    animator.type_line(console, "THE ATMOSPHERE", "dim red", gate=gate)
     animator.type_line(
         console, region["name"].upper(), "bold red", gate=gate, slow=True
     )
@@ -188,10 +203,18 @@ def show_stage_banner(state, enemy, gate=None):
         console, region.get("tagline", ""), "italic white", gate=gate
     )
     animator.beat(0.3, gate=gate)
+    animator.separator(console, "─", "red", gate=gate)
+    animator.type_line(console, "THE ENEMY", "dim red", gate=gate)
     animator.type_line(
         console, "A shadow emerges from the smoke...", "dim", gate=gate
     )
-    animator.beat(0.4, gate=gate)
+    animator.beat(0.35, gate=gate)
+    animator.flash_line(
+        console,
+        ["·", "·  ·", "·  ·  ·"],
+        style="dim red",
+        gate=gate,
+    )
     animator.type_line(
         console, enemy["name"].upper(), "bold white", gate=gate, slow=True
     )
@@ -263,6 +286,12 @@ def show_enemy_introduction(enemy, gate=None):
     animator.section(
         console, "Fighter identity", None, accent, gate=gate
     )
+    animator.flash_line(
+        console,
+        ["·", "·  ·", "·  ·  ·"],
+        style=f"dim {accent}",
+        gate=gate,
+    )
     animator.type_line(
         console, fighter["name"].upper(), f"bold {accent}", gate=gate, slow=True
     )
@@ -296,46 +325,51 @@ def show_enemy_introduction(enemy, gate=None):
 
 
 def show_inventory(state):
-    """Show health, techniques and carried items."""
+    """Show health, techniques and carried items as a staged reveal."""
     lines = [
-        f"[bold cyan]Health:[/bold cyan] {state.health}/{state.max_health}",
-        f"[bold cyan]Stance:[/bold cyan] {STANCES[state.stance]['label']}",
+        (f"Health: {state.health}/{state.max_health}", "bold cyan"),
+        (f"Stance: {STANCES[state.stance]['label']}", "bold cyan"),
+        (f"Weapon: {(WEAPONS.get(state.equipped_weapon) or ITEMS[state.equipped_weapon])['name']}", "white"),
         "",
     ]
 
     if state.techniques:
-        lines.append("[bold cyan]Techniques[/bold cyan]")
+        lines.append(("Techniques", "bold cyan"))
         for key, charges in state.techniques.items():
             data = TECHNIQUES[key]
-            lines.append(
-                f"  [white]{data['name']}[/white] {charges}/{data['max_charges']} "
-                f"[dim]— {data['description']}[/dim]"
-            )
+            lines.append((
+                f"{data['name']} {charges}/{data['max_charges']} — "
+                f"{data['description']}",
+                "white",
+            ))
     else:
-        lines.append("[dim]Techniques: none unlocked.[/dim]")
+        lines.append(("Techniques: none unlocked.", "dim"))
 
     lines.append("")
     if state.items:
-        lines.append("[bold cyan]Items[/bold cyan]")
+        lines.append(("Items", "bold cyan"))
         for key in ITEM_ORDER:
             count = state.item_count(key)
             if count > 0:
                 data = ITEMS[key]
-                lines.append(f"  [white]{data['name']} x{count}[/white] [dim]— {data['description']}[/dim]")
+                lines.append((
+                    f"{data['name']} x{count} — {data['description']}",
+                    "white",
+                ))
     else:
-        lines.append("[dim]Items: none carried.[/dim]")
+        lines.append(("Items: none carried.", "dim"))
 
     if state.sharpened_edge > 0:
         lines.append("")
-        lines.append("[bold cyan]Combat bonuses[/bold cyan]")
-        lines.append(
-            f"  [white]Sharpened Edge: {state.sharpened_edge} bank(s)[/white] "
-            f"[dim]— {BONUSES['sharpened_edge']['description']}[/dim]"
-        )
+        lines.append(("Combat bonuses", "bold cyan"))
+        lines.append((
+            f"Sharpened Edge: {state.sharpened_edge} bank(s) — "
+            f"{BONUSES['sharpened_edge']['description']}",
+            "white",
+        ))
 
-    animator.separator(console, "─", "cyan")
-    console.print(Panel("\n".join(lines), title="Inventory", border_style="cyan", padding=(1, 2)))
-    animator.beat(0.15)
+    animator.reveal_block(console, "Inventory", lines, "cyan")
+    animator.beat(0.1)
 
 
 def show_fight_result(outcome, enemy):
@@ -368,29 +402,28 @@ def show_miniboss_rewards(rewards, miniboss_key):
     lines = []
 
     technique = TECHNIQUES[rewards["technique"]]
-    lines.append(f"[bold cyan]Secret sword style:[/bold cyan] {technique['name']}")
+    lines.append((f"Secret sword style: {technique['name']}", "bold cyan"))
     if rewards.get("technique_new"):
-        lines.append(f"[dim]{technique['description']}[/dim]")
-        lines.append("[cyan]Learned for the rest of this run.[/cyan]")
+        lines.append((technique["description"], "dim"))
+        lines.append(("Learned for the rest of this run.", "cyan"))
     else:
-        lines.append("[dim]Already known — its charges are restored to full.[/dim]")
+        lines.append(("Already known — its charges are restored to full.", "dim"))
 
     lines.append("")
     item = reward_data(rewards["item"])
-    lines.append(f"[bold green]Guaranteed reward:[/bold green] {item['name']}")
-    lines.append(f"[dim]{item['description']}[/dim]")
+    lines.append((f"Guaranteed reward: {item['name']}", "bold green"))
+    lines.append((item["description"], "dim"))
     if rewards.get("item_message"):
-        lines.append(f"[green]{rewards['item_message']}[/green]")
+        lines.append((rewards["item_message"], "green"))
 
     console.print()
     animator.beat(0.15)
-    animator.separator(console, "─", "green")
-    console.print(Panel(
-        "\n".join(lines),
-        title=f"Mini-boss spoils — {MINIBOSSES[miniboss_key]['name']}",
-        border_style="green",
-        padding=(1, 2),
-    ))
+    animator.reveal_block(
+        console,
+        f"Mini-boss spoils — {MINIBOSSES[miniboss_key]['name']}",
+        lines,
+        "green",
+    )
     animator.beat(0.15)
 
 
@@ -414,20 +447,27 @@ def unlock_miniboss_stance(miniboss_key):
         )
 
     console.print()
-    animator.separator(console, "═", "yellow")
+    animator.transition(console, "A new path opens", "yellow")
+    animator.flash_line(
+        console,
+        ["·  ·  ·", "—  —  —", "─── SECRET STANCE ───"],
+        style="bold yellow",
+    )
     animator.type_line(
         console, "PERMANENT SECRET STANCE UNLOCKED", "bold yellow", slow=True
     )
-    console.print(Panel(
-        f"[bold white]{stance['label']}[/bold white]\n"
-        f"[dim]{stance['summary']}[/dim]\n\n"
-        f"[white]{stance['passive']}[/white]\n\n"
-        f"[cyan]{miniboss_name} has taught you a permanent stance.[/cyan]\n"
-        f"[dim]{availability}[/dim]",
-        title="A new path opens",
-        border_style="yellow",
-        padding=(1, 2),
-    ))
+    animator.reveal_block(
+        console,
+        stance["label"],
+        [
+            (stance["summary"], "dim"),
+            (stance["passive"], "white"),
+            "",
+            (f"{miniboss_name} has taught you a permanent stance.", "cyan"),
+            (availability, "dim"),
+        ],
+        "yellow",
+    )
     animator.beat(0.2)
 
 
@@ -457,7 +497,12 @@ def choose_reward(state):
     key = keys[labels.index(choice)]
     result = state.grant_reward(key)
     color = "green" if result["applied"] else "yellow"
-    animator.type_line(console, result["message"], color)
+    animator.flash_line(
+        console,
+        ["·  ·  ·", "—  —  —", "─── SPOIL CLAIMED ───"],
+        style=color,
+    )
+    animator.type_line(console, result["message"], color, slow=True)
 
 
 def admin_panel(state):
@@ -626,50 +671,75 @@ def ask_for_test_stage(state):
     return None
 
 
+def show_weapon_detail(state, key):
+    """Reveal one weapon's identity and its fit with the current stance."""
+    weapon = WEAPONS.get(key) or ITEMS[key]
+    compatible = is_compatible(key, state.stance)
+    accent = "green" if compatible else "red"
+    synergy = get_synergy(key, state.stance)
+
+    lines = [
+        (weapon["description"], "dim"),
+        (f"Speed: {weapon.get('speed', 'Unknown')}   "
+         f"Range: {weapon.get('range', 'Unknown')}", "white"),
+    ]
+    if compatible:
+        lines.append((
+            f"🟢 Compatible with {STANCES[state.stance]['label']}.",
+            "green",
+        ))
+        if synergy:
+            lines.append((
+                f"Synergy — {synergy['name']}: {synergy['description']}",
+                "green",
+            ))
+    else:
+        lines.append((
+            f"🔴 Not compatible with {STANCES[state.stance]['label']} "
+            "— no synergy bonus.",
+            "red",
+        ))
+
+    style_lines = moveset_summary(key, state.stance)
+    if style_lines:
+        lines.append("")
+        lines.append((style_lines[0], "bold cyan"))
+        for style_line in style_lines[1:]:
+            lines.append((style_line, "cyan"))
+
+    animator.reveal_block(console, weapon["name"], lines, accent)
+
+
 def switch_weapon(state):
-    """View collected weapons, compatibility indicators, and switch equipped weapon."""
+    """Choose a collected weapon, then reveal its compatibility in detail."""
     if not state.weapons:
         console.print("[dim]You have not collected any weapons yet.[/dim]")
         return
 
-    lines = [
-        f"[bold cyan]Current Stance:[/bold cyan] {STANCES[state.stance]['label']}",
-        "[dim]🟢 Compatible (activates synergy)  |  🔴 Not Compatible (no synergy bonus)[/dim]",
-    ]
+    animator.transition(console, "The armory", "cyan")
+    animator.type_line(
+        console,
+        "🟢 Compatible (activates synergy)  |  🔴 Not Compatible (no synergy bonus)",
+        "dim",
+    )
+    animator.type_line(
+        console,
+        f"Current stance: {STANCES[state.stance]['label']}",
+        "white",
+    )
+
     choices = []
+    lookup = {}
     for key in state.weapons:
         weapon = WEAPONS.get(key) or ITEMS[key]
-        equipped_tag = " [EQUIPPED]" if state.equipped_weapon == key else ""
-        compat_line = format_weapon_compatibility(key, weapon["name"], state.stance)
-        synergy = get_synergy(key, state.stance)
-        if synergy:
-            synergy_note = f"[green]Synergy — {synergy['name']}:[/green] {synergy['description']}"
-        else:
-            synergy_note = "[red]No stance synergy[/red]"
-        style_lines = moveset_summary(key, state.stance)
-        style_note = ""
-        if style_lines:
-            style_note = "\n  [cyan]" + "\n  ".join(style_lines[1:]) + "[/cyan]"
-        lines.append(
-            f"[bold white]{compat_line}[/bold white]{equipped_tag}\n"
-            f"  [dim]{weapon['description']}[/dim]\n"
-            f"  {synergy_note}{style_note}"
-        )
-        choices.append(f"{compat_line}{equipped_tag}")
-
-    console.print()
-    animator.separator(console, "─", "cyan")
-    console.print(Panel(
-        "\n\n".join(lines),
-        title="Weapons & Stance Compatibility",
-        border_style="cyan",
-        padding=(1, 2),
-    ))
-    animator.beat(0.1)
+        equipped_tag = "  (equipped)" if state.equipped_weapon == key else ""
+        label = f"{format_weapon_compatibility(key, weapon['name'], state.stance)}{equipped_tag}"
+        choices.append(label)
+        lookup[label] = key
 
     choices.append("Back")
     picked = questionary.select(
-        "Equip a weapon:",
+        "Examine or equip a weapon:",
         choices=choices,
         pointer=">",
         style=menu_style(),
@@ -678,23 +748,33 @@ def switch_weapon(state):
     if picked is None or picked == "Back":
         return
 
-    for key in state.weapons:
-        weapon = WEAPONS.get(key) or ITEMS[key]
-        if weapon["name"] in picked:
-            state.equip_weapon(key)
-            if is_compatible(key, state.stance):
-                animator.type_line(
-                    console,
-                    f"Equipped 🟢 {weapon['name']} (Compatible).",
-                    "green",
-                )
-            else:
-                animator.type_line(
-                    console,
-                    f"Equipped 🔴 {weapon['name']} (Not Compatible — no synergy bonus).",
-                    "yellow",
-                )
-            return
+    key = lookup.get(picked)
+    if key is None:
+        return
+
+    weapon = WEAPONS.get(key) or ITEMS[key]
+    show_weapon_detail(state, key)
+    if state.equipped_weapon == key:
+        animator.type_line(
+            console, f"{weapon['name']} is already in your hands.", "dim"
+        )
+        return
+
+    state.equip_weapon(key)
+    if is_compatible(key, state.stance):
+        animator.type_line(
+            console,
+            f"Equipped 🟢 {weapon['name']} (Compatible).",
+            "green",
+            slow=True,
+        )
+    else:
+        animator.type_line(
+            console,
+            f"Equipped 🔴 {weapon['name']} (Not Compatible — no synergy bonus).",
+            "yellow",
+            slow=True,
+        )
 
 
 def preparation_menu(state, enemy):
@@ -704,13 +784,13 @@ def preparation_menu(state, enemy):
     where one may be used per duel.
     """
     console.print()
-    animator.section(
+    animator.transition(console, "Preparation", "cyan")
+    animator.type_line(
         console,
-        "Preparation",
         "Consumables are used during a duel, one per fight.",
-        "cyan",
+        "dim",
     )
-    animator.beat(0.15)
+    animator.beat(0.12)
     speak_label = (
         "Speak to the Ashes" if state.stage <= 10 else "Speak to the Tides"
     )
@@ -753,20 +833,26 @@ def preparation_menu(state, enemy):
 def show_boss_reward(region, newly_earned):
     """Announce the major-boss blade for a region."""
     blade = ITEMS[region["boss_reward"]]
-    note = "" if newly_earned else "\n[dim]Already earned in this run.[/dim]"
     console.print()
     animator.beat(0.2)
-    animator.separator(console, "═", "yellow")
+    animator.transition(console, "The gate yields", "yellow")
+    animator.flash_line(
+        console,
+        ["·  ·  ·", "—  —  —", "─── LEGENDARY BLADE ───"],
+        style="bold yellow",
+    )
     animator.type_line(
         console, "MAJOR VICTORY REWARD", "bold yellow", slow=True
     )
-    console.print(Panel(
-        f"[bold white]{blade['name']}[/bold white] — legendary blade\n"
-        f"[dim]{blade['description']}[/dim]{note}",
-        title=f"{region['name']} — boss reward",
-        border_style="yellow",
-        padding=(1, 2),
-    ))
+    lines = [
+        (f"{blade['name']} — legendary blade", "bold white"),
+        (blade["description"], "dim"),
+    ]
+    if not newly_earned:
+        lines.append(("Already earned in this run.", "dim"))
+    animator.reveal_block(
+        console, f"{region['name']} — boss reward", lines, "yellow"
+    )
     animator.beat(0.2)
 
 

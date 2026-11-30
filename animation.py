@@ -10,6 +10,7 @@ or the "instant" speed every helper prints immediately and never sleeps.
 
 import re
 import sys
+import textwrap
 import time
 
 import questionary
@@ -63,10 +64,11 @@ def terminal_safe(text, console=None):
     return "".join(safe)
 
 # (seconds per word, seconds per beat, seconds per separator chunk)
+# Normal is the default: readable, but quick enough for repeated duels.
 SPEED_PRESETS = {
-    "cinematic": (0.055, 0.55, 0.020),
-    "normal": (0.020, 0.25, 0.008),
-    "fast": (0.006, 0.08, 0.002),
+    "cinematic": (0.046, 0.48, 0.016),
+    "normal": (0.016, 0.20, 0.006),
+    "fast": (0.005, 0.06, 0.0015),
     "instant": (0.0, 0.0, 0.0),
 }
 
@@ -192,13 +194,20 @@ class Animator:
         except Exception:
             pass
 
+    @staticmethod
+    def _flush(console):
+        try:
+            console.file.flush()
+        except (AttributeError, OSError, ValueError):
+            pass
+
     def intro_gate(self):
         """State shared by every line of one skippable introduction."""
         return {"skip": False}
 
     # --- Text ---------------------------------------------------------
     def type_line(self, console, text, style=None, gate=None, slow=False,
-                  end="\n", rate=1.0):
+                  end="\n", rate=1.0, markup=True):
         """Reveal text word by word. Any key skips the rest instantly."""
         if not text:
             if end:
@@ -211,17 +220,18 @@ class Animator:
         word_delay *= rate
 
         if not self.is_animating() or (gate and gate.get("skip")):
-            console.print(text, style=style, highlight=False, end=end)
+            console.print(
+                text, style=style, highlight=False, end=end, markup=markup
+            )
             return
 
         words = re.findall(r"\S+\s*", text)
         skipped = False
         for index, word in enumerate(words):
-            console.print(word, style=style, highlight=False, end="")
-            try:
-                console.file.flush()
-            except Exception:
-                pass
+            console.print(
+                word, style=style, highlight=False, end="", markup=markup
+            )
+            self._flush(console)
             if word_delay:
                 self._sleep(word_delay)
             if index % 2 == 0 and self.key_waiting():
@@ -231,7 +241,9 @@ class Animator:
                     gate["skip"] = True
                 rest = "".join(words[index + 1:])
                 if rest:
-                    console.print(rest, style=style, highlight=False, end="")
+                    console.print(
+                        rest, style=style, highlight=False, end="", markup=markup
+                    )
                 break
         console.print(end=end)
         return skipped
@@ -281,41 +293,139 @@ class Animator:
     def screen_clear(self, console):
         console.clear()
 
+    def transition(self, console, label, style="red", gate=None):
+        """A short, readable divider for a new scene or screen."""
+        self.separator(console, "═", style, gate=gate)
+        self.type_line(
+            console, label.upper(), f"bold {style}", gate=gate, rate=0.8
+        )
+        self.separator(console, "═", style, gate=gate)
+
+    def reveal_block(self, console, title, lines, accent="cyan", gate=None,
+                     rate=0.65):
+        """Reveal a panel-like block one line at a time.
+
+        Lines may be plain strings or (text, style) pairs. The left rule
+        keeps the block readable without a full-screen redraw, so nothing
+        flickers and long blocks stay scrollable.
+        """
+        self.separator(console, "─", accent, gate=gate)
+        if title:
+            self.type_line(
+                console, title.upper(), f"bold {accent}", gate=gate, rate=0.8
+            )
+            self.separator(console, "─", accent, gate=gate)
+
+        available = getattr(console, "width", 80) or 80
+        inner_width = max(24, available - 6)
+        for entry in lines:
+            if isinstance(entry, tuple):
+                text, style = entry
+            else:
+                text, style = entry, "white"
+            if not text:
+                console.print()
+                continue
+            segments = textwrap.wrap(text, width=inner_width) or [""]
+            for segment in segments:
+                console.print(f"  [{accent}]│[/{accent}] ", end="")
+                self.type_line(
+                    console, segment, style, gate=gate, rate=rate, markup=False
+                )
+        self.separator(console, "─", accent, gate=gate)
+
+    def flash_line(self, console, frames, style=None, gate=None):
+        """Animate a short event on one line, then leave the final frame.
+
+        Only a real terminal redraws frames in place. Piped output and
+        tests receive the final frame once, which keeps logs clean.
+        """
+        if not frames:
+            return
+        final = terminal_safe(frames[-1], console)
+        if (
+            gate and gate.get("skip")
+            or not self.is_animating()
+            or not getattr(console, "is_terminal", False)
+        ):
+            console.print(
+                f"  {final}", style=style, highlight=False, markup=False
+            )
+            return
+
+        _, beat_delay, _ = self.delays()
+        width = max(len(frame) for frame in frames) + 4
+        for frame in frames[:-1]:
+            padded = terminal_safe(frame, console).ljust(width)
+            console.print(
+                f"\r  {padded}", style=style, end="", highlight=False,
+                markup=False,
+            )
+            self._flush(console)
+            self._sleep(min(0.075, max(0.012, beat_delay * 0.35)))
+        console.print(
+            f"\r  {final.ljust(width)}", style=style, highlight=False,
+            markup=False,
+        )
+
     # --- Combat feedback ----------------------------------------------
     def combat_beat(self, console, action, result, gate=None, intent=None):
         """A short, readable flourish after one exchange.
 
-        It never changes the result dictionary; it only prints.
+        It never changes the result dictionary; it only prints. Frames are
+        drawn in place on a real terminal and collapse to one line when
+        output is redirected, so the combat log stays clean.
         """
         if result.get("parry_success"):
-            label, style, mark = "PARRY", "bold green", "── PARRY ──"
+            frames = ["╱ PARRY", "╱═ PARRY ═╲", "── PARRY ──"]
+            style = "bold green"
         elif result.get("feint_failed") or result.get("baited"):
-            label, style, mark = "READ", "bold red", "── READ ──"
-        elif intent == "heavy" and result.get("player_damage", 0) > 0:
-            label, style, mark = "HEAVY", "bold red", "── HEAVY CHARGE ──"
-        elif action == "Dash Slash" and result.get("enemy_damage", 0) > 0:
-            label, style, mark = "DASH", "bold cyan", "──» DASH »──"
+            frames = ["── READ", "── READ ──", "── READ ──"]
+            style = "bold red"
+        elif result.get("counter_success"):
+            frames = ["── COUNTER", "── COUNTER ──", "── COUNTER ──"]
+            style = "bold green"
         elif result.get("technique_used"):
             technique = result["technique_used"].replace("_", " ").upper()
-            label, style, mark = technique, "bold magenta", f"── {technique} ──"
-        elif result.get("counter_success"):
-            label, style, mark = "COUNTER", "bold green", "── COUNTER ──"
+            frames = [
+                f"── {technique}",
+                f"── {technique} ──",
+                f"── {technique} ──",
+            ]
+            style = "bold magenta"
         elif action == "Iaido Strike":
-            label, style, mark = "IAIDO", "bold yellow", "── IAIDO ──"
-        elif result.get("player_damage", 0) > 0:
-            label, style, mark = "HIT", "bold red", "── HIT ──"
+            frames = ["── IAIDO", "── IAIDO", "── IAIDO DRAW ──"]
+            style = "bold yellow"
+        elif action == "Dash Slash" and result.get("enemy_damage", 0) > 0:
+            frames = ["──»", "──» DASH", "──» DASH »──"]
+            style = "bold cyan"
+        elif intent == "heavy" and result.get("player_damage", 0) > 0:
+            frames = ["── HEAVY", "── HEAVY CHARGE", "── HEAVY CHARGE ──"]
+            style = "bold red"
         elif result.get("opening_granted"):
-            label, style, mark = "OPENING", "bold yellow", "── OPENING ──"
+            frames = ["── FEINT", "── FEINT ──", "── OPENING ──"]
+            style = "bold yellow"
+        elif action == "Feint":
+            frames = ["── FEINT", "── FEINT ──", "── FEINT ──"]
+            style = "dim yellow"
+        elif result.get("player_damage", 0) > 0:
+            frames = ["── HIT", "── HIT ──", "── HIT ──"]
+            style = "bold red"
+        elif result.get("enemy_damage", 0) > 0:
+            frames = ["── CUT", "── CUT ──", "── CUT ──"]
+            style = "white"
         else:
             return
 
-        if self.is_animating():
-            self.beat(0.08, gate=gate)
-        console.print(f"  {mark}", style=style, highlight=False)
-        if self.is_animating():
-            self.beat(0.12, gate=gate)
+        self.flash_line(console, frames, style=style, gate=gate)
 
     def victory_flourish(self, console, enemy_name, gate=None):
+        self.flash_line(
+            console,
+            ["·  ·  ·", "—  —  —", "─── STILLNESS ───"],
+            style="dim",
+            gate=gate,
+        )
         self.separator(console, "═", "bold green", gate=gate)
         self.type_line(
             console, f"{enemy_name} falls.", "bold green", gate=gate, slow=True
@@ -327,6 +437,12 @@ class Animator:
         self.separator(console, "═", "bold green", gate=gate)
 
     def defeat_flourish(self, console, gate=None):
+        self.flash_line(
+            console,
+            ["·  ·  ·", "—  —  —", "─── SILENCE ───"],
+            style="dim red",
+            gate=gate,
+        )
         self.separator(console, "═", "bold red", gate=gate)
         self.type_line(
             console, "Your blade falls to the dust.", "bold red",
