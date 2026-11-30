@@ -10,8 +10,10 @@ Backup remote: `https://github.com/dragonpwoh01/Shadowblade.git`
 - Regions implemented: Ashen Province (Stages 1–10) and Mistveil Lowlands
   (Stages 11–20). Obsidian Court and Awakenings are intentionally not
   implemented yet.
-- Save file: `progress.json` (permanent stance unlocks only). No save
-  format changes were made in this milestone.
+- Save files: `progress.json` (permanent stance unlocks only) and
+  `enemy_memory.json` (versioned adaptive enemy memory, generated at
+  runtime and ignored by Git). Run progression remains in `RunState`
+  and is never written to either file.
 
 ## Completed before this milestone (commit 31a73bb)
 
@@ -145,7 +147,36 @@ The animation layer was extended without touching combat balance:
 - Introductions remain skippable with any key, and all new helpers obey
   animations off, reduced motion and instant speed.
 
-## Tests
+## Milestone 3 — Tactical RPG evolution (this milestone)
+
+New headless modules, all pure Python with no terminal imports:
+
+- `tactics.py` — stamina/posture constants and helpers, weapon-specific
+  tactical action pools, expanded action resolution, posture damage and a
+  bounded stateful `ComboTracker`.
+- `enemy_ai.py` — Berserker, Master, Assassin and Guardian personalities,
+  in-fight `FightObserver`, confidence weighting, adaptive attack weights
+  and tendency notes.
+- `enemy_memory.py` — versioned `enemy_memory.json` with individual, family
+  and faction records, decay, atomic writes, one backup, corruption
+  recovery, future-schema protection and safe failure.
+- `rpg_screens.py` — Steel Codex profile, armory mastery, bestiary, enemy
+  intelligence and combat history screens.
+
+Combat integration:
+
+- `combat.play_fight()` now tracks stamina and posture per turn, applies
+  exhaustion, posture breaks and combo bonuses, and offers grouped
+  weapon-specific action menus while preserving the five original actions.
+- Enemy attacks are selected live through `enemy_ai.choose_attack()` using
+  only completed player actions plus prior memory. Clues are still drawn
+  after the attack, so no clue can leak a pending choice.
+- Bosses without authored phase data receive three tactical measures built
+  from their existing weight cycle. Authored boss phases continue to win.
+- A completed duel is recorded at individual, family and faction level.
+  Memory write failure is swallowed and never blocks play.
+- The title and preparation menus can open the Steel Codex.
+
 
 `tests/test_movesets.py` covers:
 
@@ -177,7 +208,49 @@ The animation layer was extended without touching combat balance:
 - every staged temporary file is written to a temporary directory, not
   the project folder
 
-Result at commit time: **43 tests passed**.
+`tests/test_tactics.py` covers:
+
+- every weapon's tactical pool, including distinct pools and the five
+  original actions
+- stamina costs, exhaustion, regeneration, posture breaks and recovery
+- tactical attack/defence outcomes, weapon arts and combo tracking
+
+`tests/test_enemy_ai.py` covers:
+
+- personality mapping for every fighter, boss defaults and explicit tags
+- bounded observation, intent/outcome counters and combo patterns
+- confidence-scaled adaptation, positive bounded weights and anti-repeat
+- tendency notes and mistake-path legality
+
+`tests/test_enemy_memory.py` covers:
+
+- three memory levels, weighting and decay
+- atomic writes, backups and corrupt-main recovery
+- future-schema read-only protection, malformed records and write failure
+- recurring enemies, bosses, bounded history and family inheritance
+
+`tests/test_combat_integration.py` covers:
+
+- grouped menus, original actions and weapon-specific moves
+- live special telegraphs, clues and memory hints
+- tactical turns, persisted victories and memory-failure safety
+
+`tests/test_rpg_screens.py` covers:
+
+- profile, armory, bestiary, intelligence and history content
+- familiarity and learned habits
+- codex navigation before and during a run
+
+`tests/test_regression_contract.py` covers:
+
+- all 20 stage names, HP and kinds
+- six weapons, eight stances and 27 compatible pairs
+- every pair resolving every unlocked tactical action
+- separate progress and memory saves, including process restart
+- all 20 stages reaching victory in a scripted duel
+- both bosses exposing three tactical phases
+
+Result at commit time: **140 tests passed**.
 
 Additional manual smoke checks (fast mode, StringIO console): a full
 29-turn duel using scripted parries completed in 0.62 s and printed the
@@ -187,19 +260,17 @@ prompts; real keypress navigation was not automated in this environment.
 
 ## Deliberately deferred
 
-- Stateful combo-step tracking (combo chains are authored and displayed,
-  but the turn engine does not yet count action sequences).
-- Boss-specific special-attack reactions beyond the data hooks.
 - Pixel-art / Godot frontend. `presentation_keys()` returns IDs such as
   `nodachi_jodan/attack_1`; no terminal animation is faked.
 - Obsidian Court (Stages 21–30) and the Awakening system.
+- Mid-fight stance switching and weapon acquisition events between duels.
 - True colour fades: terminals limit this, so transitions use reveals,
   separators and beats instead of flicker-prone redraw loops.
 
 ## Next milestones
 
-1. Wire combo chains into turn state (action-sequence tracking and
-   finisher effects) with regression tests.
-2. Add weapon-specific enemy reactions and weapon acquisition events.
-3. Build a presentation adapter that maps `presentation_keys()` to a 2D
+1. Add weapon-specific enemy reactions and weapon acquisition events.
+2. Build a presentation adapter that maps `presentation_keys()` to a 2D
    engine without changing combat rules.
+3. Expand the codex with per-weapon usage mastery once weapon-use tracking
+   is added to run history.

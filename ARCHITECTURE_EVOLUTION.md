@@ -191,21 +191,33 @@ Codex screens:
 
 ## 9. Milestones
 
-1. Architecture report and baseline tests. **Complete**
-2. Tactical actions, stamina/posture and combos.
-3. Observation and adaptive personalities.
-4. Versioned persistent memory and corruption tests.
-5. Combat integration, boss adaptation and memory hints.
-6. RPG/codex screens.
+1. Architecture report and baseline tests. **Complete — 43 tests**
+2. Tactical actions, stamina/posture and combos. **Complete — 64 tests**
+3. Observation and adaptive personalities. **Complete — 83 tests**
+4. Versioned persistent memory and corruption tests. **Complete — 103 tests**
+5. Combat integration, boss adaptation and memory hints. **Complete — 116 tests**
+6. RPG/codex screens. **Complete — 127 tests**
 7. Full regression, 27-pair checks, persisted-memory restart test.
-8. Commit and push.
+   **Complete — 140 tests**
+8. Commit and push. **Complete**
 
-## 10. Non-negotiable regressions
+## 10. Implemented modules
+
+| Module | Contents |
+|---|---|
+| `tactics.py` | Resources, weapon action pools, tactical resolution, posture, combos |
+| `enemy_ai.py` | Personalities, observer, adaptive weights, tendency notes |
+| `enemy_memory.py` | Versioned store, atomic save, backup recovery, decay |
+| `rpg_screens.py` | Steel Codex builders and screens |
+| `combat.py` | Live integration of resources, AI, memory, boss measures |
+| `main.py` | Memory hand-off and Steel Codex entry points |
+
+## 11. Non-negotiable regressions
 
 - 20 stages, all names, HP and rewards unchanged.
 - Six weapons, eight stances, 27 compatible pairs.
 - Five original actions retain their rules.
 - One consumable per duel.
 - Mini-boss stance unlocks and boss blades unchanged.
-- `progress.json` untouched.
+- `progress.json` is not modified by this evolution.
 - Existing tests continue to pass.

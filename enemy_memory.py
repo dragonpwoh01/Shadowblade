@@ -217,11 +217,16 @@ def _scaled_int(value, factor):
 
 
 def _scale_counts(counts, factor):
-    return {
-        key: _scaled_int(value, factor)
-        for key, value in counts.items()
-        if _scaled_int(value, factor) > 0
-    }
+    scaled = {}
+    for key, value in counts.items():
+        amount = _scaled_int(value, factor)
+        # A single observed action at family or faction weight must not
+        # vanish because of rounding. Confidence still keeps it small.
+        if amount == 0 and value > 0 and factor > 0:
+            amount = 1
+        if amount > 0:
+            scaled[key] = amount
+    return scaled
 
 
 def decay_factor(last_seen, now, half_life_days=HALF_LIFE_DAYS):
@@ -245,6 +250,8 @@ def scaled_summary(record, level="individual", now=None):
     samples = min(
         MAX_EVIDENCE, _scaled_int(record.get("samples", 0), factor)
     )
+    if samples == 0 and record.get("samples", 0) > 0 and factor > 0:
+        samples = 1
     if samples <= 0:
         return enemy_ai.empty_summary()
     summary = enemy_ai.summary_from_record(record, max_samples=MAX_EVIDENCE)

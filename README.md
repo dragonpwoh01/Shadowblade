@@ -43,12 +43,65 @@ Every duel is a test of observation, timing and decision-making.
 | Dash Slash | Evade certain attacks while striking back. |
 | Feint | Mislead your opponent and create openings. |
 | Iaido Strike | Deliver a powerful sword-draw attack, especially when an opening is available. |
+| Light / Heavy / Thrust / Sweep | Expanded attacks with different risk, reach and posture pressure. |
+| Guard Break / Pressure | Break balance and force a reaction rather than chase raw damage. |
+| Guard / Dodge / Sidestep / Retreat | Defensive answers with distinct strengths and weaknesses. |
+| Recover | Restore stamina and posture at the cost of giving up the exchange. |
+| Weapon Art | The equipped weapon–stance style's named special attack. |
 | Special Techniques | Use learned abilities with limited charges. |
 | Consumables | Recover or gain an advantage during a duel. |
+
+Not every weapon owns every move. Each weapon unlocks a distinct tactical
+pool while keeping the five original actions available.
 
 Enemies have different fighting tendencies. Some favour aggressive pressure, others use deception, defensive tactics or powerful committed attacks.
 
 **Important:** An enemy's introduction describes its fighting style, not necessarily its next move. You must read each combat clue individually.
+
+### Stamina and posture
+
+Every fighter starts a duel with 100 stamina and 100 posture.
+
+- Actions spend stamina. Running dry never blocks a choice, but the
+  action loses force and leaves you open.
+- Heavy impacts, guard breaks and failed reads damage posture. A posture
+  break resets balance, creates an opening and adds a small damage bonus.
+- Defensive actions and Recover restore posture; Guard and Recover also
+  help stamina.
+
+### Combos and adaptation
+
+Offensive actions build a three-beat chain. The second beat adds damage,
+the third is a finisher, and repeating the same cut is predictable.
+Finishers force a recovery beat, defensive actions end the chain, and a
+heavy hit can interrupt it.
+
+Enemies observe your completed actions and gradually adjust their attack
+mix. High parries invite low cuts and feints. Constant blocking invites
+heavy pressure. Repeated feints and iaido openings invite punishment.
+Learning is confidence-weighted and bounded, never a hidden stat bonus.
+
+### Persistent enemy memory
+
+Enemy memory is stored separately in `enemy_memory.json`.
+
+- Individual, family and faction records remember prior encounters.
+- Old memories decay, but are never erased just for being old.
+- Recurring enemies and both bosses remember earlier duels.
+- The save is versioned, written atomically, backed up, and recovers from
+  corruption. A future schema version is never overwritten.
+- Set `SHADOWBLADE_MEMORY_FILE` to use a different path. Memory failure
+  never prevents play.
+
+### The Steel Codex
+
+Open the Steel Codex from the title menu or the preparation menu to view:
+
+- your character profile and current run;
+- the full armory, compatibility and mastery record;
+- the bestiary with personalities and familiarity;
+- enemy intelligence records and learned habits;
+- career combat history.
 
 ## 🗡️ Weapons
 
@@ -262,8 +315,16 @@ The latest reported development milestone includes:
 - Cinematic terminal presentation: staged encounter introductions,
   progressive panel reveals, animated combat beats, skippable scenes and
   configurable animation speed, reduced motion and animations-off modes.
+- Stamina, posture and expanded weapon-specific tactical actions.
+- Stateful three-beat combos with recovery and interruption.
+- Adaptive enemy personalities with bounded, confidence-weighted learning.
+- Persistent individual, family and faction memory in a separate save.
+- Tactical boss phases for both major bosses.
+- Steel Codex screens for profile, armory, bestiary, intelligence and
+  combat history.
 
-Further development includes functional combo-state tracking, pixel-art animation preparation, future regions and the Awakening system.
+Further development includes future regions, additional weapon
+acquisition events and the Awakening system.
 
 Features and availability may change as development continues.
 

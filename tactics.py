@@ -95,8 +95,8 @@ WEAPON_TACTICAL_ACTIONS = {
         "Weapon Art",
     ),
     "tidebound_tachi": (
-        "Heavy Attack", "Thrust", "Sweep", "Guard Break", "Retreat",
-        "Weapon Art",
+        "Heavy Attack", "Thrust", "Sweep", "Guard Break", "Sidestep",
+        "Retreat", "Weapon Art",
     ),
     "dual_blades": (
         "Light Attack", "Thrust", "Pressure", "Sidestep", "Weapon Art",
