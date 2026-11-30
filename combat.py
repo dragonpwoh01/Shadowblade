@@ -21,6 +21,9 @@ from content import ITEMS, TECHNIQUES
 from animation import animator, menu_style
 from movesets import get_moveset, net_safe_feint_limit, technique_damage_bonus
 from synergies import get_synergy
+import enemy_ai
+import tactics
+from enemy_memory import EnemyMemory
 
 console = Console()
 
@@ -971,7 +974,9 @@ def resolve_turn(
 
 
 def show_enemy_turn(turn, enemy, enemy_health, enemy_turn, history,
-                    feint_streak=0, enemy_advantage=False):
+                    feint_streak=0, enemy_advantage=False,
+                    enemy_stamina=None, enemy_posture=None,
+                    personality="", memory_hint=""):
     """Display enemy health, its clue, anticipation, and past behaviour."""
     feint_note = ""
     if feint_streak == 1:
@@ -986,15 +991,38 @@ def show_enemy_turn(turn, enemy, enemy_health, enemy_turn, history,
             "\n[red]He still holds the tempo from your parried feint.[/red]"
         )
 
+    resource_text = ""
+    if enemy_stamina is not None:
+        resource_text = (
+            f"\n[yellow]Stamina[/yellow] "
+            f"{health_bar(enemy_stamina, tactics.STAMINA_MAX, 'yellow', 10)} "
+            f"{enemy_stamina}/{tactics.STAMINA_MAX}"
+        )
+    if enemy_posture is not None:
+        resource_text += (
+            f"   [magenta]Posture[/magenta] "
+            f"{health_bar(enemy_posture, tactics.POSTURE_MAX, 'magenta', 10)} "
+            f"{enemy_posture}/{tactics.POSTURE_MAX}"
+        )
+
+    personality_text = ""
+    if personality:
+        personality_text = f"\n[dim]Temperament: {personality}[/dim]"
+
+    hint_text = ""
+    if memory_hint:
+        hint_text = f"\n{memory_hint}"
+
     max_health = enemy.get("hp", ENEMY_MAX_HEALTH)
     console.print()
     console.print(Panel(
         f"[bold red]{enemy.get('name', ENEMY_NAME)}[/bold red]\n"
         f"{health_bar(enemy_health, max_health, 'red')}  "
-        f"{enemy_health}/{max_health}\n\n"
+        f"{enemy_health}/{max_health}{resource_text}"
+        f"{personality_text}\n\n"
         f"[italic yellow]{enemy_turn['clue']}[/italic yellow]{feint_note}"
         f"{advantage_note}\n\n"
-        f"[dim]Recent: {format_history(history)}[/dim]",
+        f"[dim]Recent: {format_history(history)}[/dim]{hint_text}",
         title=f"Turn {turn} — {enemy.get('name', ENEMY_NAME)}",
         border_style="red",
         padding=(1, 2),
@@ -1002,7 +1030,8 @@ def show_enemy_turn(turn, enemy, enemy_health, enemy_turn, history,
 
 
 def show_player_status(player_health, max_health, stance, opening, techniques=None,
-                       sharpened_edge=0, consumable_status=""):
+                       sharpened_edge=0, consumable_status="",
+                       stamina=None, posture=None, combo=None):
     """Display the player's health, stance, techniques and consumable state."""
     stance_label = STANCES[stance]["label"]
     opening_text = ""
@@ -1015,6 +1044,24 @@ def show_player_status(player_health, max_health, stance, opening, techniques=No
             f"\n[cyan]Sharpened Edge: {sharpened_edge} bank(s) — "
             "next successful attack +2 each.[/cyan]"
         )
+
+    resource_text = ""
+    if stamina is not None:
+        resource_text = (
+            f"\n[yellow]Stamina[/yellow] "
+            f"{health_bar(stamina, tactics.STAMINA_MAX, 'yellow', 10)} "
+            f"{stamina}/{tactics.STAMINA_MAX}"
+        )
+    if posture is not None:
+        resource_text += (
+            f"   [magenta]Posture[/magenta] "
+            f"{health_bar(posture, tactics.POSTURE_MAX, 'magenta', 10)} "
+            f"{posture}/{tactics.POSTURE_MAX}"
+        )
+
+    combo_text = ""
+    if combo:
+        combo_text = f"\n[green]Combo: {combo}[/green]"
 
     technique_text = ""
     if techniques:
@@ -1032,7 +1079,8 @@ def show_player_status(player_health, max_health, stance, opening, techniques=No
     console.print(Panel(
         f"[bold cyan]{PLAYER_NAME}[/bold cyan] — [bold white]{stance_label}[/bold white]\n"
         f"{health_bar(player_health, max_health, 'cyan')}  "
-        f"{player_health}/{max_health}{opening_text}{technique_text}"
+        f"{player_health}/{max_health}{resource_text}{opening_text}"
+        f"{combo_text}{technique_text}"
         f"{sharpened_text}{consumable_text}",
         border_style="cyan",
         padding=(1, 2),
@@ -1073,7 +1121,142 @@ def show_phase_transition(enemy, phase, opening=False):
     animator.beat(0.2)
 
 
-def play_fight(enemy, stance, player_state, rng=None):
+def memory_hint_for(memory, enemy):
+    """A fair, human-readable summary of prior encounters."""
+    if memory is None:
+        return ""
+    info = memory.familiarity(enemy)
+    if info["encounters"] <= 0:
+        return "[dim]No record of this fighter. He has not read you yet.[/dim]"
+    notes = memory.notes_for(enemy)
+    hint = (
+        f"[cyan]{info['label']}[/cyan] — met {info['encounters']} time(s), "
+        f"{info['wins']}W/{info['losses']}L."
+    )
+    if notes:
+        hint += "\n[yellow]He remembers: " + "; ".join(notes) + ".[/yellow]"
+    return hint
+
+
+def combat_menu_choices(techniques=None, consumable_label=None, weapon_key="kage"):
+    """Grouped arrow-key menu. The five original actions stay unchanged."""
+    present = set(available_actions(techniques, consumable_label))
+    present.update(tactics.actions_for_weapon(weapon_key or "kage"))
+
+    technique_actions = [
+        data["action"] for data in TECHNIQUES.values()
+        if data["action"] in present
+    ]
+    groups = (
+        ("ATTACK", (
+            "Light Attack", "Heavy Attack", "Thrust", "Sweep",
+            "Guard Break", "Dash Slash", "Iaido Strike",
+        )),
+        ("DEFENCE", (
+            "Parry High", "Parry Low", "Guard", "Dodge", "Sidestep",
+        )),
+        ("TEMPO", ("Feint", "Pressure", "Recover", "Retreat")),
+        ("SPECIAL", tuple(technique_actions)
+         + ("Weapon Art",)
+         + ((consumable_label,) if consumable_label else ())),
+    )
+
+    choices = []
+    shown = set()
+    for group_name, actions in groups:
+        entries = [
+            action for action in actions
+            if action in present and action not in shown
+        ]
+        if not entries:
+            continue
+        choices.append(questionary.Separator(f"── {group_name} ──"))
+        choices.extend(entries)
+        shown.update(entries)
+    leftovers = [action for action in available_actions(techniques, consumable_label)
+                 if action not in shown]
+    if leftovers:
+        choices.append(questionary.Separator("── OTHER ──"))
+        choices.extend(leftovers)
+    return choices
+
+
+def build_live_enemy_turn(turn_index, weights, tell_schedule=None,
+                          weights_cycle=None, special=None, summary=None,
+                          personality="Master", rng=None, history=None):
+    """Pick one enemy attack for this turn, then draw a fair clue.
+
+    Behaviour only uses completed player actions through summary/history.
+    A scheduled special replaces the normal pick on its beat.
+    """
+    rng = rng or random
+    if special:
+        every = max(1, special.get("every", 3))
+        if (turn_index + 1) % every == 0:
+            return {
+                "attack": special["attack"],
+                "tell": "reliable",
+                "clue": special["clue"],
+                "candidates": (special["attack"],),
+                "special": special,
+            }
+
+    current_weights = weights_for_turn(
+        turn_index, weights, weights_cycle
+    ) or ATTACK_WEIGHTS
+    attack = enemy_ai.choose_attack(
+        current_weights,
+        summary,
+        personality,
+        rng,
+        history,
+    )
+    schedule = tell_schedule or TELL_SCHEDULE
+    if attack == "feint":
+        tell_type = "reliable"
+    else:
+        tell_type = schedule[turn_index % len(schedule)]
+    clue, candidates = choose_clue(attack, tell_type, rng)
+    return {
+        "attack": attack,
+        "tell": tell_type,
+        "clue": clue,
+        "candidates": candidates,
+    }
+
+
+
+def boss_phases(enemy):
+    """Give any boss three tactical measures when content has no phases.
+
+    Existing phase data always wins. Otherwise the boss's own weight cycle
+    supplies the phase weights, so no hidden stats are invented.
+    """
+    if enemy.get("kind") != "boss" or enemy.get("phases"):
+        return list(enemy.get("phases") or [])
+    base = enemy.get("weights") or ATTACK_WEIGHTS
+    cycle = list(enemy.get("weights_cycle") or [])
+    schedule = enemy.get("tell_schedule") or TELL_SCHEDULE
+    names = ("First Measure", "Contested Measure", "Final Measure")
+    thresholds = (0.66, 0.33, 0.0)
+    phases = []
+    for index in range(3):
+        if index < len(cycle):
+            weights = cycle[index]
+        elif cycle:
+            weights = cycle[-1]
+        else:
+            weights = base
+        phases.append({
+            "name": names[index],
+            "min_health_pct": thresholds[index],
+            "weights": weights,
+            "tell_schedule": schedule,
+        })
+    return phases
+
+
+def play_fight(enemy, stance, player_state, rng=None, memory=None):
     """Run one duel from start to finish.
 
     enemy is a profile from content.py, stance is the run stance, and
@@ -1093,6 +1276,8 @@ def play_fight(enemy, stance, player_state, rng=None):
     items = dict(player_state.get("items", {}))
     katana_bonus = KATANA_DASH_BONUS if player_state.get("ash_gate_katana") else 0
     tachi_bonus = TACHI_IAIDO_BONUS if player_state.get("tidebound_tachi") else 0
+    equipped_weapon = player_state.get("equipped_weapon")
+    moveset = get_moveset(equipped_weapon, stance) if equipped_weapon else None
 
     # Charm and relic effects refresh at the start of every duel.
     jade_active = player_state.get("jade_protection", False)
@@ -1101,29 +1286,32 @@ def play_fight(enemy, stance, player_state, rng=None):
     reed_sandals_active = player_state.get("reed_sandals", False)
     bell_charm_active = player_state.get("bell_charm", False)
 
+    # Adaptive memory is optional. Failure to load it never blocks a duel.
+    if memory is None:
+        try:
+            memory = EnemyMemory()
+        except Exception:
+            memory = None
+    observer = enemy_ai.FightObserver()
+    memory_summary = memory.summary_for(enemy) if memory else None
+    memory_hint = memory_hint_for(memory, enemy)
+    personality = enemy_ai.personality_for(enemy)
+    player_stamina = tactics.STAMINA_MAX
+    enemy_stamina = tactics.STAMINA_MAX
+    player_posture = tactics.POSTURE_MAX
+    enemy_posture = tactics.POSTURE_MAX
+    combo = tactics.ComboTracker()
+
     # Enemy-specific refinements. Stage 1-10 profiles define none, so
     # their fights behave exactly as before.
     feint_bonus_extra = enemy.get("feint_bonus_extra", 0)
     feint_limit_delta = enemy.get("feint_limit_delta", 0)
 
-    phases = enemy.get("phases") or []
+    phases = boss_phases(enemy)
+    phase_counters = {0: 0}
+    current_phase_index = 0
     if phases:
-        phase_turns = build_phase_turns(enemy, rng)
-        phase_counters = {0: 0}
-        current_phase_index = 0
         show_phase_transition(enemy, phases[0], opening=True)
-        enemy_turns = None
-    else:
-        phase_turns = None
-        enemy_turns = build_enemy_turns(
-            20,
-            rng,
-            enemy.get("weights"),
-            enemy.get("tell_schedule"),
-            enemy.get("weights_cycle"),
-        )
-        # A mini-boss may have a single repeating special line.
-        apply_special_turns(enemy_turns, enemy.get("special"))
 
     history = []
     chudan_heal_used = False
@@ -1148,7 +1336,8 @@ def play_fight(enemy, stance, player_state, rng=None):
     turn = 1
 
     while player_health > 0 and enemy_health > 0:
-        if phase_turns is not None:
+        summary = enemy_ai.merge_summaries(memory_summary, observer.summary())
+        if phases:
             phase_index = phase_index_for_health(
                 enemy_health, enemy.get("hp", ENEMY_MAX_HEALTH), phases
             )
@@ -1157,17 +1346,43 @@ def play_fight(enemy, stance, player_state, rng=None):
                 phase_counters.setdefault(phase_index, 0)
                 show_phase_transition(enemy, phases[phase_index])
 
-            phase_turn = phase_counters[phase_index]
+            phase = phases[phase_index]
+            current_turn = phase_counters[phase_index]
             phase_counters[phase_index] += 1
-            current_turns = phase_turns[phase_index]
-            enemy_turn = current_turns[phase_turn % len(current_turns)]
+            enemy_turn = build_live_enemy_turn(
+                current_turn,
+                phase.get("weights") or enemy.get("weights"),
+                phase.get("tell_schedule") or enemy.get("tell_schedule"),
+                phase.get("weights_cycle"),
+                phase.get("special"),
+                summary,
+                phase.get("personality") or personality,
+                rng,
+                [entry[1] for entry in history],
+            )
+            turn_personality = phase.get("personality") or personality
         else:
-            enemy_turn = enemy_turns[(turn - 1) % len(enemy_turns)]
+            enemy_turn = build_live_enemy_turn(
+                turn - 1,
+                enemy.get("weights"),
+                enemy.get("tell_schedule"),
+                enemy.get("weights_cycle"),
+                enemy.get("special"),
+                summary,
+                personality,
+                rng,
+                [entry[1] for entry in history],
+            )
+            turn_personality = personality
         intent = enemy_turn["attack"]
 
         show_enemy_turn(
             turn, enemy, enemy_health, enemy_turn, history,
             feint_streak, enemy_advantage,
+            enemy_stamina,
+            enemy_posture,
+            enemy_ai.personality_data(turn_personality)["name"],
+            memory_hint,
         )
 
         usable = usable_consumables(items, player_health, max_health, techniques)
@@ -1187,10 +1402,13 @@ def play_fight(enemy, stance, player_state, rng=None):
             techniques,
             sharpened_edge,
             consumable_status,
+            player_stamina,
+            player_posture,
+            " > ".join(combo.sequence),
         )
 
         action = ask_player_action(
-            available_actions(techniques, consumable_label)
+            combat_menu_choices(techniques, consumable_label, equipped_weapon)
         )
         if action is None:
             console.print("[yellow]You lower your blade and leave the duel.[/yellow]")
@@ -1200,6 +1418,7 @@ def play_fight(enemy, stance, player_state, rng=None):
                 "techniques": techniques,
                 "sharpened_edge": sharpened_edge,
                 "items": items,
+                "turns": turn - 1,
             }
 
         # --- Consumables: at most one per duel, never outside a duel ---
@@ -1256,21 +1475,32 @@ def play_fight(enemy, stance, player_state, rng=None):
             reed_sandals_used = True
             reed_blocked = True
 
-        result = resolve_turn(
-            action,
-            intent,
-            stance,
-            opening_ready,
-            gedan_guard,
-            feint_streak,
-            counter_bonus,
-            JADE_REDUCTION if jade_active else 0,
-            iaido_streak,
-            feint_adapted,
-            katana_bonus,
-            tachi_bonus,
-            player_state.get("equipped_weapon"),
-        )
+        # Stamina is spent whether or not the read is correct. Running
+        # dry still allows the action, but it lands with less force.
+        action_cost = tactics.stamina_cost(action, moveset)
+        player_exhausted = player_stamina < action_cost
+        player_stamina, _ = tactics.spend_stamina(player_stamina, action_cost)
+
+        if action in tactics.TACTICAL_ACTIONS:
+            result = tactics.resolve_tactical_action(
+                action, intent, stance, moveset, opening_ready, counter_bonus
+            )
+        else:
+            result = resolve_turn(
+                action,
+                intent,
+                stance,
+                opening_ready,
+                gedan_guard,
+                feint_streak,
+                counter_bonus,
+                JADE_REDUCTION if jade_active else 0,
+                iaido_streak,
+                feint_adapted,
+                katana_bonus,
+                tachi_bonus,
+                equipped_weapon,
+            )
         if reed_blocked:
             result["messages"].append((
                 "The Reed Sandals hide your first feint; he cannot read it.",
@@ -1288,6 +1518,77 @@ def play_fight(enemy, stance, player_state, rng=None):
             result["messages"].append((
                 f"{special.get('name', 'The special attack')} lands with full "
                 f"weight: +{special.get('bonus', 0)} damage.",
+                "red",
+            ))
+
+        # Exhaustion weakens commitment but never removes the choice.
+        enemy_cost = tactics.enemy_attack_cost(intent)
+        enemy_exhausted = enemy_stamina < enemy_cost
+        enemy_stamina, _ = tactics.spend_stamina(enemy_stamina, enemy_cost)
+        if player_exhausted:
+            result["enemy_damage"] = max(
+                0, result["enemy_damage"] - tactics.EXHAUSTED_DAMAGE_PENALTY
+            )
+            result["player_damage"] += 1
+            result["messages"].append((
+                "You are out of breath: the action lacks weight and leaves "
+                "you open.",
+                "yellow",
+            ))
+        if enemy_exhausted:
+            result["player_damage"] = max(0, result["player_damage"] - 2)
+            result["messages"].append((
+                "His breathing is ragged. The attack loses force.",
+                "cyan",
+            ))
+
+        # Stateful combo chain: follows up, then forces a recovery beat.
+        had_sequence = bool(combo.sequence)
+        combo_result = combo.register(action, moveset)
+        if not tactics.is_offensive(action) and had_sequence:
+            result["messages"].append((
+                "You let the sequence lapse and reset your guard.",
+                "dim",
+            ))
+        if combo_result["bonus"] and result["enemy_damage"] > 0:
+            result["enemy_damage"] = max(
+                0, result["enemy_damage"] + combo_result["bonus"]
+            )
+            result["messages"].append((combo_result["message"], "green"))
+        if (
+            result["player_damage"] >= 6
+            and tactics.is_offensive(action)
+            and combo.sequence
+        ):
+            combo.reset()
+            result["messages"].append((
+                "The heavy hit breaks your sequence before it can finish.",
+                "dim",
+            ))
+
+        # Posture damage and breaks. A break creates an opening; it is
+        # never an automatic kill.
+        enemy_posture_damage, player_posture_damage = tactics.posture_damage(
+            action, intent, result
+        )
+        enemy_posture, enemy_broke = tactics.apply_posture_damage(
+            enemy_posture, enemy_posture_damage
+        )
+        player_posture, player_broke = tactics.apply_posture_damage(
+            player_posture, player_posture_damage
+        )
+        if enemy_broke:
+            result["enemy_damage"] += tactics.POSTURE_BREAK_BONUS
+            opening_ready = True
+            result["messages"].append((
+                "His guard breaks. The opening is yours.",
+                "green",
+            ))
+        if player_broke:
+            result["player_damage"] += tactics.POSTURE_BREAK_BONUS
+            enemy_advantage = True
+            result["messages"].append((
+                "Your balance fails. He has the opening.",
                 "red",
             ))
 
@@ -1386,6 +1687,19 @@ def play_fight(enemy, stance, player_state, rng=None):
             opening_ready = False
 
         history.append((turn, intent))
+        observer.record(action, intent, result)
+
+        player_stamina = tactics.regenerate_stamina(
+            player_stamina,
+            tactics.STAMINA_REGEN + tactics.stamina_gain(action),
+        )
+        enemy_stamina = tactics.regenerate_stamina(
+            enemy_stamina, tactics.ENEMY_STAMINA_REGEN
+        )
+        player_posture = tactics.regenerate_posture(player_posture)
+        enemy_posture = tactics.regenerate_posture(
+            enemy_posture, tactics.ENEMY_POSTURE_REGEN
+        )
 
         animator.combat_beat(console, action, result, intent=intent)
         console.print(f"[bold white]Turn {turn} — {action}[/bold white]")
@@ -1399,10 +1713,23 @@ def play_fight(enemy, stance, player_state, rng=None):
         outcome = "victory"
     else:
         outcome = "defeat"
+
+    # The duel is over, so it is safe to store what the enemy observed.
+    if memory is not None:
+        try:
+            memory.record_encounter(
+                enemy,
+                observer.summary(),
+                "win" if outcome == "victory" else "loss",
+            )
+        except Exception:
+            pass
+
     return {
         "outcome": outcome,
         "health": player_health,
         "techniques": techniques,
         "sharpened_edge": sharpened_edge,
         "items": items,
+        "turns": turn - 1,
     }

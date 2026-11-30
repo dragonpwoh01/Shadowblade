@@ -27,6 +27,7 @@ from content import (
     TOTAL_STAGES,
     region_for_stage,
 )
+from enemy_memory import EnemyMemory
 from progress import load_unlocked_stances, save_unlocked_stances, unlock_stance
 from animation import animator, menu_style
 from movesets import moveset_summary
@@ -392,7 +393,15 @@ def conduct_fight(state, enemy):
     """Run one real duel and store its result in the run state."""
     animator.loading(console, "Steel is drawn")
     player_state = state.player_combat_state()
-    result = play_fight(enemy, state.stance, player_state)
+    fight_enemy = dict(enemy)
+    fight_enemy.setdefault("stage", state.stage)
+    try:
+        memory = EnemyMemory()
+    except Exception:
+        memory = None
+    result = play_fight(
+        fight_enemy, state.stance, player_state, memory=memory
+    )
     state.apply_combat_result(result)
     return result["outcome"]
 

@@ -111,7 +111,7 @@ WEAPON_TACTICAL_ACTIONS = {
 }
 
 COMMON_TACTICAL_ACTIONS = (
-    "Guard", "Dodge", "Retreat", "Recover", "Shift Stance",
+    "Guard", "Dodge", "Retreat", "Recover",
 )
 
 ACTION_GROUPS = (

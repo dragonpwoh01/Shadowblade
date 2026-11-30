@@ -301,9 +301,12 @@ def adaptive_weights(base_weights, summary, personality="Master",
     scaled by confidence, which keeps early fights readable.
     """
     data = personality_data(personality)
+    keys = [key for key in ATTACK_KEYS if key in base_weights]
+    if not keys:
+        keys = list(ATTACK_KEYS)
     weights = {key: max(1.0, float(base_weights.get(key, 1)))
-               for key in ATTACK_KEYS}
-    for key in ATTACK_KEYS:
+               for key in keys}
+    for key in keys:
         weights[key] *= data["bias"].get(key, 1.0)
 
     if not summary:
@@ -333,32 +336,37 @@ def adaptive_weights(base_weights, summary, personality="Master",
     )
 
     if high_parry >= 0.18:
-        weights["low"] *= 1.0 + 1.2 * strength
-        weights["feint"] *= 1.0 + 1.5 * strength
-        weights["high"] *= max(0.65, 1.0 - 0.35 * strength)
+        _bump(weights, "low", 1.0 + 1.2 * strength)
+        _bump(weights, "feint", 1.0 + 1.5 * strength)
+        _bump(weights, "high", max(0.65, 1.0 - 0.35 * strength))
     if low_parry >= 0.18:
-        weights["high"] *= 1.0 + 1.2 * strength
-        weights["heavy"] *= 1.0 + 0.7 * strength
-        weights["low"] *= max(0.65, 1.0 - 0.35 * strength)
+        _bump(weights, "high", 1.0 + 1.2 * strength)
+        _bump(weights, "heavy", 1.0 + 0.7 * strength)
+        _bump(weights, "low", max(0.65, 1.0 - 0.35 * strength))
     if blocks >= 0.15:
-        weights["heavy"] *= 1.0 + 0.9 * strength
-        weights["feint"] *= 1.0 + 0.6 * strength
+        _bump(weights, "heavy", 1.0 + 0.9 * strength)
+        _bump(weights, "feint", 1.0 + 0.6 * strength)
     if evasions >= 0.18:
-        weights["heavy"] *= 1.0 + 1.0 * strength
+        _bump(weights, "heavy", 1.0 + 1.0 * strength)
     if feints >= 0.18:
-        weights["heavy"] *= 1.0 + 0.8 * strength
-        weights["high"] *= 1.0 + 0.5 * strength
-        weights["feint"] *= max(0.65, 1.0 - 0.5 * strength)
+        _bump(weights, "heavy", 1.0 + 0.8 * strength)
+        _bump(weights, "high", 1.0 + 0.5 * strength)
+        _bump(weights, "feint", max(0.65, 1.0 - 0.5 * strength))
     if iaido >= 0.15:
-        weights["feint"] *= 1.0 + 0.6 * strength
-        weights["heavy"] *= 1.0 + 0.6 * strength
+        _bump(weights, "feint", 1.0 + 0.6 * strength)
+        _bump(weights, "heavy", 1.0 + 0.6 * strength)
     if forward >= 0.45:
-        weights["high"] *= 1.0 + 0.4 * strength
-        weights["low"] *= 1.0 + 0.4 * strength
+        _bump(weights, "high", 1.0 + 0.4 * strength)
+        _bump(weights, "low", 1.0 + 0.4 * strength)
 
-    for key in ATTACK_KEYS:
+    for key in list(weights):
         weights[key] = max(1.0, min(weights[key], 14.0))
     return weights
+
+
+def _bump(weights, key, factor):
+    if key in weights:
+        weights[key] *= factor
 
 
 def _allowed(attack, history):
@@ -414,9 +422,9 @@ def choose_attack(base_weights, summary=None, personality="Master", rng=None,
         if last in weights:
             weights[last] *= 0.35
 
-    allowed = [attack for attack in ATTACK_KEYS if _allowed(attack, history)]
+    allowed = [attack for attack in weights if _allowed(attack, history)]
     if not allowed:
-        allowed = list(ATTACK_KEYS)
+        allowed = list(weights)
     filtered = {attack: weights[attack] for attack in allowed}
 
     for _ in range(6):
