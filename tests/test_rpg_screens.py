@@ -129,7 +129,8 @@ class CodexBuilderTests(unittest.TestCase):
         self.assertIn("ASHEN RONIN", text.upper())
 
     def test_history_works_without_memory(self):
-        text = "\n".join(rpg_screens.history_lines(None, self.state))
+        with mock.patch.object(rpg_screens, "_memory_or_none", return_value=None):
+            text = "\n".join(rpg_screens.history_lines(None, self.state))
         self.assertIn("Duels: 0", text)
 
 

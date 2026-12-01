@@ -66,9 +66,9 @@ def terminal_safe(text, console=None):
 # (seconds per word, seconds per beat, seconds per separator chunk)
 # Normal is the default: readable, but quick enough for repeated duels.
 SPEED_PRESETS = {
-    "cinematic": (0.046, 0.48, 0.016),
-    "normal": (0.016, 0.20, 0.006),
-    "fast": (0.005, 0.06, 0.0015),
+    "cinematic": (0.030, 0.28, 0.010),
+    "normal": (0.010, 0.12, 0.004),
+    "fast": (0.003, 0.04, 0.0015),
     "instant": (0.0, 0.0, 0.0),
 }
 

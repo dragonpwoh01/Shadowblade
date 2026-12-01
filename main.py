@@ -7,6 +7,7 @@ from rich.console import Console
 from rich.panel import Panel
 import questionary
 
+from combat_ui import select_menu
 from combat import (
     ACTION_HELP,
     MINIBOSS_STANCE_UNLOCKS,
@@ -159,7 +160,7 @@ def choose_stance(unlocked=None):
         animator.beat(0.08, gate=gate)
 
     labels = [STANCES[key]["label"] for key in stance_keys]
-    choice = questionary.select(
+    choice = select_menu(
         "Take your stance:",
         choices=labels,
         pointer=">",
@@ -392,7 +393,6 @@ def show_fight_result(outcome, enemy):
 
 def conduct_fight(state, enemy):
     """Run one real duel and store its result in the run state."""
-    animator.loading(console, "Steel is drawn")
     player_state = state.player_combat_state()
     fight_enemy = dict(enemy)
     fight_enemy.setdefault("stage", state.stage)
@@ -496,7 +496,7 @@ def choose_reward(state):
         "One spoil from the road.",
         "cyan",
     )
-    choice = questionary.select(
+    choice = select_menu(
         "Claim:",
         choices=labels,
         pointer=">",
@@ -534,7 +534,7 @@ def admin_panel(state):
     ]
 
     while True:
-        choice = questionary.select(
+        choice = select_menu(
             "Admin actions:",
             choices=options,
             pointer=">",
@@ -559,7 +559,7 @@ def admin_panel(state):
 
         elif choice == "Get any item":
             item_choices = [ITEMS[k]["name"] for k in ITEM_ORDER] + ["Cancel"]
-            picked = questionary.select(
+            picked = select_menu(
                 "Choose an item to grant:",
                 choices=item_choices,
                 pointer=">",
@@ -601,7 +601,7 @@ def admin_panel(state):
                 ("Stage 15: The Pale Heron", "mistveil", "heron", 15),
                 ("Stage 15: The Bell Widow", "mistveil", "widow", 15),
             ]
-            picked = questionary.select(
+            picked = select_menu(
                 "Choose mini-boss to spawn:",
                 choices=[label for label, _, _, _ in spawn_choices] + ["Cancel"],
                 pointer=">",
@@ -637,7 +637,7 @@ def choose_stage_encounter(state, stage):
     choices = [f"Normal Stage {stage} encounter"]
     choices.extend(miniboss_choice_label(key) for key in pool)
 
-    choice = questionary.select(
+    choice = select_menu(
         f"Stage {stage} encounter:",
         choices=choices,
         pointer=">",
@@ -748,7 +748,7 @@ def switch_weapon(state):
         lookup[label] = key
 
     choices.append("Back")
-    picked = questionary.select(
+    picked = select_menu(
         "Examine or equip a weapon:",
         choices=choices,
         pointer=">",
@@ -818,7 +818,7 @@ def preparation_menu(state, enemy):
         ])
 
         console.print()
-        choice = questionary.select(
+        choice = select_menu(
             "Prepare for the next fight:",
             choices=choices,
             pointer=">",
@@ -1012,7 +1012,7 @@ def presentation_settings_menu():
             "Polish without losing responsiveness.",
             "cyan",
         )
-        picked = questionary.select(
+        picked = select_menu(
             "Adjust presentation:",
             choices=choices,
             pointer=">",
@@ -1025,7 +1025,7 @@ def presentation_settings_menu():
 
         if picked.startswith("Animation speed"):
             speed_choices = [SPEED_LABELS[key] for key in VALID_SPEEDS]
-            speed_pick = questionary.select(
+            speed_pick = select_menu(
                 "Animation speed:",
                 choices=speed_choices + ["Back"],
                 pointer=">",
@@ -1057,7 +1057,7 @@ def main():
     show_instructions()
 
     while True:
-        choice = questionary.select(
+        choice = select_menu(
             "\nEnter the Ashen Province?",
             choices=[
                 "Begin the run",
@@ -1118,7 +1118,7 @@ def main():
             console.print("[dim]You leave the provinces.[/dim]")
             return
 
-        again = questionary.select(
+        again = select_menu(
             "\nThe road waits. What now?",
             choices=["Restart Run", "Quit"],
             pointer=">",

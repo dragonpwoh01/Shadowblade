@@ -11,7 +11,9 @@ opening created by a parry, a Feint or Phantom Step makes it safe.
 Consumables are used here, at most one per duel.
 """
 
+import os
 import random
+import sys
 
 from rich.console import Console
 from rich.panel import Panel
@@ -19,7 +21,10 @@ import questionary
 
 from content import ITEMS, TECHNIQUES
 from animation import animator, menu_style
+from combat_actions import Selection
+from combat_ui import CombatScreen
 from movesets import get_moveset, net_safe_feint_limit, technique_damage_bonus
+from stance_data import STANCES, STANCE_ORDER, SECRET_STANCE_ORDER
 from synergies import get_synergy
 import enemy_ai
 import tactics
@@ -123,66 +128,6 @@ ACTIONS = [
     "Iaido Strike",
 ]
 
-STANCES = {
-    "Chudan": {
-        "label": "CHUDAN — Balanced",
-        "summary": "A reliable, beginner-friendly guard. Forgiving and steady.",
-        "passive": "The first clean parry while wounded restores 1 HP.",
-    },
-    "Jodan": {
-        "label": "JODAN — Aggressive",
-        "summary": "A high guard that commits everything to the cut.",
-        "passive": "Iaido deals +3 damage. Failed parries deal +2 damage to you.",
-    },
-    "Gedan": {
-        "label": "GEDAN — Defensive",
-        "summary": "A low, patient guard built to survive one bad exchange.",
-        "passive": "Your first failed parry deals 3 less damage. No attack bonus.",
-    },
-    "Hasso": {
-        "label": "HASSO — Counterattack",
-        "summary": "A technical stance that turns defence into a killing line.",
-        "passive": "Parry counters deal +2. Iaido from an opening deals +2 extra.",
-    },
-    "Gogan": {
-        "label": "GŌGAN — Iron Mountain",
-        "summary": "A rooted guard that takes the weight of a committed cut and gives it back.",
-        "passive": (
-            "Heavy Charge damage is reduced by 2. Parry counters deal 2 less. "
-            "Iaido from an opening deals +2."
-        ),
-        "secret": True,
-    },
-    "Kagero": {
-        "label": "KAGERŌ — Shadow Flicker",
-        "summary": "A broken rhythm that slips the line of attack and hides the draw-cut.",
-        "passive": (
-            "Two safe Feint openings, until he reads the pattern. Enemy feint "
-            "follow-ups lose their bonus. Iaido from an opening deals 2 less."
-        ),
-        "secret": True,
-    },
-    "Mizukage": {
-        "label": "MIZUKAGE — Flowing Shadow",
-        "summary": "A fluid defensive stance focused on evasion, counterattacks and exploiting enemy openings.",
-        "passive": (
-            "Parry counters deal +2. First clean parry while wounded restores 1 HP. "
-            "Dash Slash deals 1 less."
-        ),
-        "secret": True,
-    },
-    "Kagebushi": {
-        "label": "KAGEBUSHI — Phantom Deceiver",
-        "summary": "A tactical stance focused on Feints, misdirection and punishing enemies that commit to attacks.",
-        "passive": (
-            "Two safe Feint openings. Attacks from a Feint opening deal +2. "
-            "Failed parries deal +2 damage to you."
-        ),
-        "secret": True,
-    },
-}
-STANCE_ORDER = ["Chudan", "Jodan", "Gedan", "Hasso"]
-SECRET_STANCE_ORDER = ["Gogan", "Kagero", "Mizukage", "Kagebushi"]
 
 # Each mini-boss permanently teaches one secret stance.
 MINIBOSS_STANCE_UNLOCKS = {
@@ -1256,7 +1201,52 @@ def boss_phases(enemy):
     return phases
 
 
-def play_fight(enemy, stance, player_state, rng=None, memory=None):
+def _persistent_ui_allowed(console=None):
+    """True when the persistent mouse interface should be used.
+
+    Redirected output, the test console and ``SHADOWBLADE_UI=classic``
+    keep the original Questionary loop, which preserves headless tests and
+    accessibility fallbacks.
+    """
+    mode = os.environ.get("SHADOWBLADE_UI", "").strip().lower()
+    if mode in ("classic", "keyboard", "off", "0", "false"):
+        return False
+    if mode in ("mouse", "persistent", "ui", "1", "true"):
+        return True
+    console = console or globals().get("console")
+    try:
+        return bool(console.is_terminal and sys.stdin.isatty() and sys.stdout.isatty())
+    except Exception:
+        return False
+
+
+def _make_presenter(ui_factory, enemy, stance, player_state, personality, hint):
+    if ui_factory is not None:
+        presenter = ui_factory(enemy, stance, player_state)
+    elif _persistent_ui_allowed():
+        presenter = CombatScreen(
+            enemy,
+            stance,
+            player_state,
+            console=console,
+            personality=personality,
+            memory_hint=hint,
+        )
+    else:
+        return None
+    try:
+        presenter.open()
+    except Exception:
+        try:
+            presenter.close()
+        except Exception:
+            pass
+        return None
+    return presenter
+
+
+def play_fight(enemy, stance, player_state, rng=None, memory=None,
+               ui_factory=None):
     """Run one duel from start to finish.
 
     enemy is a profile from content.py, stance is the run stance, and
@@ -1310,8 +1300,6 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
     phases = boss_phases(enemy)
     phase_counters = {0: 0}
     current_phase_index = 0
-    if phases:
-        show_phase_transition(enemy, phases[0], opening=True)
 
     history = []
     chudan_heal_used = False
@@ -1335,6 +1323,16 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
     last_iaido_from_feint = False
     turn = 1
 
+    presenter = _make_presenter(
+        ui_factory, enemy, stance, player_state,
+        enemy_ai.personality_data(personality)["name"], memory_hint,
+    )
+    if phases:
+        if presenter is not None:
+            presenter.show_banner("THE DUEL OPENS", [phases[0].get("name", "")])
+        else:
+            show_phase_transition(enemy, phases[0], opening=True)
+
     while player_health > 0 and enemy_health > 0:
         summary = enemy_ai.merge_summaries(memory_summary, observer.summary())
         if phases:
@@ -1344,7 +1342,12 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
             if phase_index != current_phase_index:
                 current_phase_index = phase_index
                 phase_counters.setdefault(phase_index, 0)
-                show_phase_transition(enemy, phases[phase_index])
+                if presenter is not None:
+                    presenter.show_banner(
+                        "PHASE SHIFT", [phases[phase_index].get("name", "")]
+                    )
+                else:
+                    show_phase_transition(enemy, phases[phase_index])
 
             phase = phases[phase_index]
             current_turn = phase_counters[phase_index]
@@ -1376,15 +1379,6 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
             turn_personality = personality
         intent = enemy_turn["attack"]
 
-        show_enemy_turn(
-            turn, enemy, enemy_health, enemy_turn, history,
-            feint_streak, enemy_advantage,
-            enemy_stamina,
-            enemy_posture,
-            enemy_ai.personality_data(turn_personality)["name"],
-            memory_hint,
-        )
-
         usable = usable_consumables(items, player_health, max_health, techniques)
         consumable_label = consumable_menu_label(consumable_used, usable)
         if consumable_used:
@@ -1394,24 +1388,76 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
         else:
             consumable_status = "Consumable: none usable."
 
-        show_player_status(
-            player_health,
-            max_health,
-            stance,
-            opening_ready,
-            techniques,
-            sharpened_edge,
-            consumable_status,
-            player_stamina,
-            player_posture,
-            " > ".join(combo.sequence),
-        )
+        if presenter is not None:
+            clue_text = enemy_turn["clue"]
+            if feint_streak == 1:
+                clue_text += "  His eyes linger on your shoulders."
+            elif feint_streak >= 2:
+                clue_text += "  He is waiting for the feint."
+            if enemy_advantage:
+                clue_text += "  He still holds the tempo."
+            presenter.update_turn(
+                turn=turn,
+                player_health=player_health,
+                enemy_health=enemy_health,
+                clue=clue_text,
+                history=history,
+                techniques=techniques,
+                items=items,
+                stamina=player_stamina,
+                posture=player_posture,
+                enemy_stamina=enemy_stamina,
+                enemy_posture=enemy_posture,
+                opening=opening_ready,
+                combo=" > ".join(combo.sequence),
+                sharpened_edge=sharpened_edge,
+                consumable_used=consumable_used,
+                usable=usable,
+                consumable_status=consumable_status,
+                memory_hint=memory_hint,
+                personality=enemy_ai.personality_data(turn_personality)["name"],
+            )
+            selection = presenter.select()
+        else:
+            show_enemy_turn(
+                turn, enemy, enemy_health, enemy_turn, history,
+                feint_streak, enemy_advantage,
+                enemy_stamina,
+                enemy_posture,
+                enemy_ai.personality_data(turn_personality)["name"],
+                memory_hint,
+            )
 
-        action = ask_player_action(
-            combat_menu_choices(techniques, consumable_label, equipped_weapon)
-        )
-        if action is None:
-            console.print("[yellow]You lower your blade and leave the duel.[/yellow]")
+            show_player_status(
+                player_health,
+                max_health,
+                stance,
+                opening_ready,
+                techniques,
+                sharpened_edge,
+                consumable_status,
+                player_stamina,
+                player_posture,
+                " > ".join(combo.sequence),
+            )
+
+            chosen = ask_player_action(
+                combat_menu_choices(techniques, consumable_label, equipped_weapon)
+            )
+            if chosen is None:
+                selection = Selection("abandon")
+            elif chosen == consumable_label:
+                selection = Selection("prompt_consumable")
+            else:
+                selection = Selection("action", action=chosen)
+
+        if selection.kind == "abandon":
+            if presenter is not None:
+                presenter.finish("abandoned")
+            else:
+                console.print(
+                    "[yellow]You lower your blade and leave the duel.[/yellow]"
+                )
             return {
                 "outcome": "abandoned",
                 "health": player_health,
@@ -1421,8 +1467,11 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
                 "turns": turn - 1,
             }
 
+        stance_switch = False
+        stance_switch_message = ""
+
         # --- Consumables: at most one per duel, never outside a duel ---
-        if action == consumable_label:
+        if selection.kind == "prompt_consumable":
             if consumable_used:
                 console.print("[yellow]You have already used a consumable this duel.[/yellow]")
                 continue
@@ -1446,10 +1495,78 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
                 console.print(f"[yellow]{consumable_result['message']}[/yellow]")
             continue
 
+        if selection.kind == "consumable":
+            consumable_result = apply_consumable(
+                selection.key,
+                items,
+                player_health,
+                max_health,
+                techniques,
+                selection.technique_key or None,
+            )
+            if consumable_result["used"]:
+                consumable_used = True
+                player_health = consumable_result["health"]
+                techniques = consumable_result["techniques"]
+                items = consumable_result["items"]
+                message = consumable_result["message"]
+                if presenter is not None:
+                    presenter.add_log(message, "green")
+                    presenter.show_exchange(
+                        "Item", [], player_health, enemy_health
+                    )
+                else:
+                    console.print(f"[green]{message}[/green]")
+                    console.print("[dim]Using an item does not pass the turn.[/dim]")
+            elif presenter is not None:
+                presenter.notify(consumable_result["message"])
+            else:
+                console.print(f"[yellow]{consumable_result['message']}[/yellow]")
+            continue
+
+        if selection.kind == "stance":
+            new_stance = selection.stance
+            if (
+                not new_stance
+                or new_stance == stance
+                or new_stance not in STANCES
+            ):
+                continue
+            stance = new_stance
+            moveset = (
+                get_moveset(equipped_weapon, stance) if equipped_weapon else None
+            )
+            safe_feint_limit = (
+                KAGERO_SAFE_FEINTS
+                if stance in ("Kagero", "Kagebushi")
+                else FEINT_SAFE_OPENINGS
+            )
+            safe_feint_limit = net_safe_feint_limit(
+                safe_feint_limit, player_state.get("equipped_weapon"), stance
+            )
+            safe_feint_limit = max(0, safe_feint_limit + feint_limit_delta)
+            # Shifting stance spends the turn but raises a guard while you move.
+            action = "Guard"
+            stance_switch = True
+            if presenter is not None:
+                presenter.set_stance(stance)
+            stance_switch_message = (
+                f"You shift into {STANCES[stance]['label']} and raise a guard."
+            )
+        else:
+            action = selection.action
+
+        if not action:
+            continue
+
         # Technique actions use one charge. The menu hides empty techniques.
         technique_key = TECHNIQUE_ACTIONS.get(action)
         if technique_key and techniques.get(technique_key, 0) <= 0:
-            console.print("[yellow]You have no charges of that technique left.[/yellow]")
+            message = "You have no charges of that technique left."
+            if presenter is not None:
+                presenter.notify(message)
+            else:
+                console.print(f"[yellow]{message}[/yellow]")
             continue
 
         counter_bonus = 0
@@ -1478,6 +1595,10 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
         # Stamina is spent whether or not the read is correct. Running
         # dry still allows the action, but it lands with less force.
         action_cost = tactics.stamina_cost(action, moveset)
+        if stance_switch:
+            action_cost = max(
+                action_cost, tactics.STAMINA_COSTS.get("Shift Stance", 12)
+            )
         player_exhausted = player_stamina < action_cost
         player_stamina, _ = tactics.spend_stamina(player_stamina, action_cost)
 
@@ -1501,6 +1622,8 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
                 tachi_bonus,
                 equipped_weapon,
             )
+        if stance_switch:
+            result["messages"].append((stance_switch_message, "cyan"))
         if reed_blocked:
             result["messages"].append((
                 "The Reed Sandals hide your first feint; he cannot read it.",
@@ -1701,11 +1824,24 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
             enemy_posture, tactics.ENEMY_POSTURE_REGEN
         )
 
-        animator.combat_beat(console, action, result, intent=intent)
-        console.print(f"[bold white]Turn {turn} — {action}[/bold white]")
-        for text, color in result["messages"]:
-            console.print("  ", end="")
-            animator.type_line(console, text, color, rate=0.6)
+        if presenter is not None:
+            presenter.show_exchange(
+                action,
+                result["messages"],
+                player_health,
+                enemy_health,
+                stamina=player_stamina,
+                posture=player_posture,
+                enemy_stamina=enemy_stamina,
+                enemy_posture=enemy_posture,
+                heavy=result["player_damage"] >= 5,
+            )
+        else:
+            animator.combat_beat(console, action, result, intent=intent)
+            console.print(f"[bold white]Turn {turn} — {action}[/bold white]")
+            for text, color in result["messages"]:
+                console.print("  ", end="")
+                animator.type_line(console, text, color, rate=0.6)
 
         turn += 1
 
@@ -1713,6 +1849,9 @@ def play_fight(enemy, stance, player_state, rng=None, memory=None):
         outcome = "victory"
     else:
         outcome = "defeat"
+
+    if presenter is not None:
+        presenter.finish(outcome)
 
     # The duel is over, so it is safe to store what the enemy observed.
     if memory is not None:

@@ -10,6 +10,7 @@ import questionary
 
 import enemy_ai
 from animation import menu_style
+from combat_ui import select_menu
 from content import (
     FIGHTER_TYPES,
     ITEMS,
@@ -315,7 +316,7 @@ def show_intelligence(console, memory=None):
             ["[dim]No enemy has read you yet. Fight, and they will remember.[/dim]"],
         )
         return
-    choice = questionary.select(
+    choice = select_menu(
         "Which fighter's record?",
         choices=names + ["Back"],
         pointer=">",
@@ -336,7 +337,7 @@ def codex_menu(console, state=None, memory=None):
     memory = _memory_or_none(memory)
     while True:
         console.print()
-        choice = questionary.select(
+        choice = select_menu(
             f"{CODEX_TITLE} — which record?",
             choices=[
                 "Character profile",
